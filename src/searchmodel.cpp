@@ -120,12 +120,13 @@ void SearchModel::setQuery(const QString &query)
     if (m_query == query) {
         return;
     }
+    const QString previous = m_query;
     m_query = query;
     m_krunnerMatches.clear();
     m_fileMatches.clear();
     m_clipboardMatches.clear();
     emit queryChanged();
-    rebuild();
+    rebuild(canFilterIncrementally(previous, query));
     m_krunnerClient->search(query);
     m_fileSearch->search(query);
 }
@@ -628,11 +629,10 @@ bool SearchModel::launch(int row)
     return true;
 }
 
-void SearchModel::rebuild()
+void SearchModel::rebuild(bool incremental)
 {
-    beginResetModel();
     m_webFallbackTimer.stop();
-    m_results.clear();
+    QVector<Result> results;
 
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     const QString query = m_query.trimmed();
@@ -661,7 +661,7 @@ void SearchModel::rebuild()
                            .name.localeAwareCompare(m_entries.at(b.entryIndex).name)
                     < 0;
             });
-            m_results = all.mid(0, kEmptyQueryLimit);
+            results = all.mid(0, kEmptyQueryLimit);
         }
 
         // Clipboard history is available even without a query.
@@ -670,10 +670,10 @@ void SearchModel::rebuild()
         for (int i = 0; i < history.size() && i < 5; ++i) {
             m_clipboardMatches.append(history.at(i));
         }
-        appendClipboardRows();
+        appendClipboardRows(results);
 
-        endResetModel();
-        emit countChanged();
+        m_applicationCandidates.clear();
+        applyResults(std::move(results));
         return;
     }
 
@@ -699,7 +699,12 @@ void SearchModel::rebuild()
     };
 
     if (showApplications) {
-        for (int i = 0; i < m_entries.size(); ++i) {
+        // Adding one character cannot turn a non-match into a match (canFilterIncrementally
+        // rules out separator skipping), so only the previous candidates need re-scoring.
+        const bool reuseCandidates = incremental && !m_applicationCandidates.isEmpty();
+        scored.reserve(reuseCandidates ? m_applicationCandidates.size() : m_entries.size());
+
+        const auto scoreEntry = [&](int i) {
             const DesktopEntry &entry = m_entries.at(i);
             const UsageStore::Entry usage = m_usage->entry(entry.id);
 
@@ -738,6 +743,16 @@ void SearchModel::rebuild()
                 || item.prefixTitle || item.score != kNoMatch;
             if (matched) {
                 scored.append(item);
+            }
+        };
+
+        if (reuseCandidates) {
+            for (const int index : m_applicationCandidates) {
+                scoreEntry(index);
+            }
+        } else {
+            for (int i = 0; i < m_entries.size(); ++i) {
+                scoreEntry(i);
             }
         }
     }
@@ -807,28 +822,36 @@ void SearchModel::rebuild()
         return m_entries.at(a.entryIndex).name.localeAwareCompare(m_entries.at(b.entryIndex).name) < 0;
     });
 
+    m_applicationCandidates.clear();
+    if (showApplications) {
+        m_applicationCandidates.reserve(scored.size());
+        for (const Scored &item : scored) {
+            m_applicationCandidates.append(item.entryIndex);
+        }
+    }
+
     if (showCalculator && m_calculator.isValid()) {
         Result result;
         result.kind = ResultKind::Calculator;
         result.section = ResultsSection;
-        m_results.append(result);
+        results.append(result);
     }
 
     if (showApplications) {
-        m_results.reserve(m_results.size() + std::min<qsizetype>(scored.size(), kResultLimit)
-                          + (showRunner ? m_krunnerMatches.size() : 0) + 1);
+        results.reserve(results.size() + std::min<qsizetype>(scored.size(), kResultLimit)
+                        + (showRunner ? m_krunnerMatches.size() : 0) + 1);
         for (int i = 0; i < scored.size() && i < kResultLimit; ++i) {
             Result result;
             result.entryIndex = scored.at(i).entryIndex;
             result.score = scored.at(i).score;
             result.frecency = scored.at(i).frecency;
             result.section = ResultsSection;
-            m_results.append(result);
+            results.append(result);
         }
     }
 
     if (showRunner) {
-        appendRunnerRows();
+        appendRunnerRows(results);
     }
 
     // Clipboard history: fuzzy-match the stored items against the query.
@@ -847,18 +870,56 @@ void SearchModel::rebuild()
             m_clipboardMatches.append(item);
         }
     }
-    appendClipboardRows();
+    appendClipboardRows(results);
 
     // File search results already collected for this query.
-    appendFileRows();
+    appendFileRows(results);
 
     // The web fallback is the last resort: no local result and the index has finished loading.
-    if (m_filter == Filter::All && m_results.isEmpty()
+    if (m_filter == Filter::All && results.isEmpty()
         && !(m_index && m_index->isLoading())) {
         scheduleWebFallback();
     }
 
-    endResetModel();
+    applyResults(std::move(results));
+}
+
+void SearchModel::applyResults(QVector<Result> &&results)
+{
+    const auto sameRow = [](const Result &a, const Result &b) {
+        return a.kind == b.kind && a.entryIndex == b.entryIndex
+            && a.runnerIndex == b.runnerIndex && a.fileIndex == b.fileIndex
+            && a.clipboardIndex == b.clipboardIndex && a.section == b.section;
+    };
+
+    const qsizetype oldCount = m_results.size();
+    const qsizetype newCount = results.size();
+
+    // Replace only the changed span; stable prefix and suffix rows keep their identities.
+    qsizetype first = 0;
+    while (first < qMin(oldCount, newCount) && sameRow(m_results.at(first), results.at(first))) {
+        ++first;
+    }
+    qsizetype oldLast = oldCount;
+    qsizetype newLast = newCount;
+    while (oldLast > first && newLast > first
+           && sameRow(m_results.at(oldLast - 1), results.at(newLast - 1))) {
+        --oldLast;
+        --newLast;
+    }
+
+    if (oldLast > first) {
+        beginRemoveRows(QModelIndex(), first, oldLast - 1);
+        m_results.remove(first, oldLast - first);
+        endRemoveRows();
+    }
+    if (newLast > first) {
+        beginInsertRows(QModelIndex(), first, newLast - 1);
+        for (qsizetype i = first; i < newLast; ++i) {
+            m_results.insert(i, results.at(i));
+        }
+        endInsertRows();
+    }
     emit countChanged();
 }
 
@@ -889,41 +950,42 @@ void SearchModel::showWebFallback()
     emit countChanged();
 }
 
-void SearchModel::appendRunnerRows()
+void SearchModel::appendRunnerRows(QVector<Result> &results)
 {
-    m_results.reserve(m_results.size() + m_krunnerMatches.size());
+    results.reserve(results.size() + m_krunnerMatches.size());
     for (int i = 0; i < m_krunnerMatches.size(); ++i) {
         Result result;
         result.kind = ResultKind::Runner;
         result.runnerIndex = i;
         result.section = ResultsSection;
-        m_results.append(result);
+        results.append(result);
     }
 }
 
-void SearchModel::appendFileRows()
+void SearchModel::appendFileRows(QVector<Result> &results)
 {
     if (m_fileMatches.isEmpty()) {
         return;
     }
+    results.reserve(results.size() + m_fileMatches.size());
     for (int i = 0; i < m_fileMatches.size(); ++i) {
         Result result;
         result.kind = ResultKind::File;
         result.fileIndex = i;
         result.section = ResultsSection;
-        m_results.append(result);
+        results.append(result);
     }
 }
 
-void SearchModel::appendClipboardRows()
+void SearchModel::appendClipboardRows(QVector<Result> &results)
 {
-    const int start = static_cast<int>(m_results.size());
+    results.reserve(results.size() + m_clipboardMatches.size());
     for (int i = 0; i < m_clipboardMatches.size(); ++i) {
         Result result;
         result.kind = ResultKind::Clipboard;
         result.clipboardIndex = i;
         result.section = ResultsSection;
-        m_results.append(result);
+        results.append(result);
     }
 }
 
@@ -977,7 +1039,7 @@ void SearchModel::appendKRunnerMatches(const QString &query,
 
     const int first = static_cast<int>(m_results.size());
     beginInsertRows(QModelIndex(), first, first + matches.size() - 1);
-    appendRunnerRows();
+    appendRunnerRows(m_results);
     endInsertRows();
     emit countChanged();
 }

@@ -25,7 +25,7 @@ Ranking and `.desktop` parsing changes require tests in `tests/tst_core.cpp`.
 - [x] **Folded metadata cache.** Compute case-folded `name`, `GenericName`, `Comment` and
   `Keywords` once in the background index scan; the search path reuses them instead of
   allocating a folded copy per field per keystroke.
-- [ ] **Incremental filtering.** When a query grows by one non-separator character, re-score
+- [x] **Incremental filtering.** When a query grows by one non-separator character, re-score
   only the previous candidate set; fall back to a full scan on deletion, separator changes,
   filter/index changes and empty queries. Patch the model with row ranges instead of
   `beginResetModel()`.

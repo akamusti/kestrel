@@ -32,6 +32,17 @@ bool isWordStart(const QString &target, qsizetype index)
 
 } // namespace
 
+bool canFilterIncrementally(const QString &previous, const QString &current)
+{
+    if (previous.isEmpty() || current.size() != previous.size() + 1
+        || !current.startsWith(previous)) {
+        return false;
+    }
+    return std::none_of(current.cbegin(), current.cend(), [](QChar c) {
+        return isSeparator(c);
+    });
+}
+
 QString foldText(const QString &text)
 {
     return text.toCaseFolded();

@@ -15,6 +15,12 @@ QString foldText(const QString &text);
 
 bool isSeparator(QChar c);
 
+/// True when `current` extends `previous` by one non-separator character. In that case a
+/// match for the longer query implies a match for the shorter one, so only the previous
+/// candidates need to be re-scored. Separators are excluded because the matcher may skip
+/// them, which can make a longer query match an entry the shorter one did not.
+bool canFilterIncrementally(const QString &previous, const QString &current);
+
 /// Port of Raycast's `af()` matcher.
 ///
 /// Returns `kNoMatch` when the query does not match. `skipped` receives the number of

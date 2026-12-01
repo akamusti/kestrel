@@ -1,9 +1,12 @@
+#include <QAbstractItemModel>
 #include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusMetaType>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QLocale>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -63,6 +66,7 @@ private slots:
     void exactMatchScoresHighest();
     void subsequenceMatches();
     void nonMatchingQueryReturnsNoMatch();
+    void incrementalFilteringOnlyOnSafeExtensions();
     void wordStartBeatsMidWord();
     void thresholdRejectsWeakMatches();
     void frecencyDecaysOverTime();
@@ -80,6 +84,8 @@ private slots:
     void globalShortcutRequestsPaletteToggle();
     void autostartCanBeEnabledWithUserConsent();
     void autostartPromptCanBeDismissed();
+    void searchModelFiltersIncrementally();
+    void benchmarkKeystrokeLatency();
     void searchModelShowsWebFallback();
     void searchModelFiltersResultSources();
     void searchModelAppliesTheme();
@@ -106,6 +112,16 @@ void TestCore::nonMatchingQueryReturnsNoMatch()
 {
     QCOMPARE(fuzzyScore(QStringLiteral("dolphin"), QStringLiteral("zzz")), kNoMatch);
     QCOMPARE(fuzzyScore(QStringLiteral("ab"), QStringLiteral("abc")), kNoMatch);
+}
+
+void TestCore::incrementalFilteringOnlyOnSafeExtensions()
+{
+    QVERIFY(canFilterIncrementally(QStringLiteral("fi"), QStringLiteral("fir")));
+    QVERIFY(!canFilterIncrementally(QString(), QStringLiteral("f")));
+    QVERIFY(!canFilterIncrementally(QStringLiteral("fir"), QStringLiteral("fi")));
+    QVERIFY(!canFilterIncrementally(QStringLiteral("fi"), QStringLiteral("fx")));
+    QVERIFY(!canFilterIncrementally(QStringLiteral("f"), QStringLiteral("f ")));
+    QVERIFY(!canFilterIncrementally(QStringLiteral("a b"), QStringLiteral("a bc")));
 }
 
 void TestCore::wordStartBeatsMidWord()
@@ -234,6 +250,118 @@ void TestCore::calculatorHandlesDates()
     const CalculatorResult earlier = evaluateCalculator(QStringLiteral("2 days ago"), now);
     QCOMPARE(earlier.value,
              QLocale().toString(now.addDays(-2), QLocale::ShortFormat));
+}
+
+void TestCore::benchmarkKeystrokeLatency()
+{
+    const QByteArray oldDataHome = qgetenv("XDG_DATA_HOME");
+    const auto restoreEnv = qScopeGuard([&oldDataHome] {
+        if (oldDataHome.isEmpty()) {
+            qunsetenv("XDG_DATA_HOME");
+        } else {
+            qputenv("XDG_DATA_HOME", oldDataHome);
+        }
+    });
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString appDir = dir.path() + QStringLiteral("/applications");
+    QVERIFY(QDir().mkpath(appDir));
+    for (int i = 0; i < 300; ++i) {
+        const QString name = QStringLiteral("Application%1").arg(i, 3, 10, QLatin1Char('0'));
+        QFile file(appDir + QLatin1Char('/') + name + QStringLiteral(".desktop"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+        file.write(("[Desktop Entry]\nType=Application\nName=" + name
+                    + "\nExec=app\n").toUtf8());
+        file.close();
+    }
+
+    qputenv("XDG_DATA_HOME", dir.path().toUtf8());
+    AppIndex index;
+    QTRY_VERIFY(!index.isLoading());
+    SearchModel model;
+    model.setIndex(&index);
+
+    // "application12" narrows the 300 entries to ~11 candidates; compare one more keystroke
+    // with and without the candidate reuse.
+    const QString narrowed = QStringLiteral("application12");
+    const QString extended = narrowed + QStringLiteral("3");
+    constexpr int kIterations = 20;
+    QElapsedTimer timer;
+
+    qint64 fullNs = 0;
+    for (int i = 0; i < kIterations; ++i) {
+        model.setQuery(QString());
+        timer.start();
+        model.setQuery(extended);
+        fullNs += timer.nsecsElapsed();
+    }
+
+    qint64 incrementalNs = 0;
+    for (int i = 0; i < kIterations; ++i) {
+        model.setQuery(narrowed);
+        timer.start();
+        model.setQuery(extended);
+        incrementalNs += timer.nsecsElapsed();
+    }
+
+    qInfo("keystroke benchmark over 300 apps: full %.3f ms, incremental %.3f ms",
+          fullNs / (kIterations * 1e6), incrementalNs / (kIterations * 1e6));
+}
+
+void TestCore::searchModelFiltersIncrementally()
+{
+    const QByteArray oldDataHome = qgetenv("XDG_DATA_HOME");
+    const auto restoreEnv = qScopeGuard([&oldDataHome] {
+        if (oldDataHome.isEmpty()) {
+            qunsetenv("XDG_DATA_HOME");
+        } else {
+            qputenv("XDG_DATA_HOME", oldDataHome);
+        }
+    });
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString appDir = dir.path() + QStringLiteral("/applications");
+    QVERIFY(QDir().mkpath(appDir));
+
+    const auto writeApp = [&appDir](const QString &name) {
+        QFile file(appDir + QLatin1Char('/') + name + QStringLiteral(".desktop"));
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            return false;
+        }
+        file.write(("[Desktop Entry]\nType=Application\nName=" + name
+                    + "\nExec=" + name.toLower() + "\n").toUtf8());
+        return true;
+    };
+    QVERIFY(writeApp(QStringLiteral("Firefox")));
+    QVERIFY(writeApp(QStringLiteral("Foot")));
+
+    qputenv("XDG_DATA_HOME", dir.path().toUtf8());
+    AppIndex index;
+    QTRY_VERIFY(!index.isLoading());
+    QVERIFY(index.count() >= 2);
+
+    SearchModel model;
+    model.setIndex(&index);
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+    QSignalSpy insertedSpy(&model, &QAbstractItemModel::rowsInserted);
+    QSignalSpy removedSpy(&model, &QAbstractItemModel::rowsRemoved);
+
+    model.setQuery(QStringLiteral("fo"));
+    const int countBefore = model.count();
+    QVERIFY(countBefore >= 2);
+
+    // A one-character extension re-scores cached candidates and patches rows, never resets.
+    model.setQuery(QStringLiteral("foo"));
+    QVERIFY(model.count() >= 1);
+    QVERIFY(insertedSpy.count() + removedSpy.count() > 0);
+    QCOMPARE(resetSpy.count(), 0);
+
+    // Deleting a character falls back to a full scan, but still patches rows in place.
+    model.setQuery(QStringLiteral("fo"));
+    QCOMPARE(model.count(), countBefore);
+    QCOMPARE(resetSpy.count(), 0);
 }
 
 void TestCore::searchModelShowsWebFallback()

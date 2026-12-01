@@ -111,10 +111,11 @@ private:
         int section = 0;
     };
 
-    void rebuild();
-    void appendRunnerRows();
-    void appendFileRows();
-    void appendClipboardRows();
+    void rebuild(bool incremental = false);
+    void applyResults(QVector<Result> &&results);
+    void appendRunnerRows(QVector<Result> &results);
+    void appendFileRows(QVector<Result> &results);
+    void appendClipboardRows(QVector<Result> &results);
     void appendFileMatches(const QString &query, const QStringList &paths);
     void scheduleWebFallback();
     void showWebFallback();
@@ -135,6 +136,8 @@ private:
     QString m_webSearchTemplate;
     CalculatorResult m_calculator;
     QVector<Result> m_results;
+    /// Application indices that matched the previous query. Re-scored on a safe extension.
+    QVector<int> m_applicationCandidates;
     QTimer m_webFallbackTimer;
     Filter m_filter = Filter::All;
     QString m_theme = QStringLiteral("dark");
