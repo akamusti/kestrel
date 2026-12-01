@@ -5,6 +5,7 @@ Item {
     id: delegate
 
     required property string name
+    required property string highlightedName
     required property string subtitle
     required property string iconName
     required property string kind
@@ -59,12 +60,14 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: delegate.name
+                    text: delegate.highlightedName.length > 0 ? delegate.highlightedName : delegate.name
+                    textFormat: Text.StyledText
                     color: delegate.textColor
                     font.pixelSize: 15
                     elide: Text.ElideRight
                     maximumLineCount: 1
                     wrapMode: Text.NoWrap
+                    clip: true
                 }
 
                 Text {

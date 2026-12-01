@@ -68,6 +68,7 @@ private slots:
     void nonMatchingQueryReturnsNoMatch();
     void incrementalFilteringOnlyOnSafeExtensions();
     void wordStartBeatsMidWord();
+    void matchRangesLocateHighlightedCharacters();
     void thresholdRejectsWeakMatches();
     void frecencyDecaysOverTime();
     void frecencyRewardsLaunches();
@@ -129,6 +130,21 @@ void TestCore::wordStartBeatsMidWord()
     const int wordStart = fuzzyScore(QStringLiteral("kate editor"), QStringLiteral("edit"));
     const int midWord = fuzzyScore(QStringLiteral("mediterranean"), QStringLiteral("edit"));
     QVERIFY(wordStart > midWord);
+}
+
+void TestCore::matchRangesLocateHighlightedCharacters()
+{
+    const auto prefix = fuzzyMatchRanges(QStringLiteral("Firefox"), QStringLiteral("fir"));
+    QCOMPARE(prefix.size(), 1);
+    QCOMPARE(prefix.first().first, 0);
+    QCOMPARE(prefix.first().second, 3);
+
+    const auto split = fuzzyMatchRanges(QStringLiteral("Kate Editor"), QStringLiteral("ke"));
+    QCOMPARE(split.size(), 2);
+    QCOMPARE(split.at(0).first, 0);
+    QCOMPARE(split.at(1).first, 3);
+
+    QVERIFY(fuzzyMatchRanges(QStringLiteral("dolphin"), QStringLiteral("zzz")).isEmpty());
 }
 
 void TestCore::thresholdRejectsWeakMatches()
@@ -351,6 +367,18 @@ void TestCore::searchModelFiltersIncrementally()
     model.setQuery(QStringLiteral("fo"));
     const int countBefore = model.count();
     QVERIFY(countBefore >= 2);
+
+    bool highlighted = false;
+    for (int row = 0; row < model.count(); ++row) {
+        const QModelIndex modelIndex =
+            static_cast<const QAbstractItemModel *>(&model)->index(row, 0);
+        const QString html = model.data(modelIndex, SearchModel::HighlightedNameRole).toString();
+        if (html.contains(QStringLiteral("<b>Fo</b>"))) {
+            highlighted = true;
+            break;
+        }
+    }
+    QVERIFY(highlighted);
 
     // A one-character extension re-scores cached candidates and patches rows, never resets.
     model.setQuery(QStringLiteral("foo"));

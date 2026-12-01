@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 namespace kestrel {
 
@@ -26,6 +27,11 @@ bool canFilterIncrementally(const QString &previous, const QString &current);
 /// Returns `kNoMatch` when the query does not match. `skipped` receives the number of
 /// separators in the query that had no counterpart in the target (used by the threshold).
 int fuzzyScore(const QString &target, const QString &query, int *skipped = nullptr);
+
+/// Matched character ranges (start, length) in `target`, in reading order. Used for result
+/// highlighting; returns an empty list when the query does not match or folding changes the
+/// string length (in which case indices would not address the original text).
+QVector<QPair<qsizetype, qsizetype>> fuzzyMatchRanges(const QString &target, const QString &query);
 
 /// Threshold check: is `score` acceptable for this query length?
 bool passesThreshold(int score, int queryLength, int skipped, Sensitivity sensitivity);

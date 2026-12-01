@@ -1,5 +1,6 @@
 #include "ranker.h"
 
+#include <QPair>
 #include <QVector>
 
 #include <algorithm>
@@ -192,6 +193,49 @@ int fuzzyScore(const QString &target, const QString &query, int *skipped)
         *skipped = skippedCount;
     }
     return best == kNoMatch ? kNoMatch : best;
+}
+
+QVector<QPair<qsizetype, qsizetype>> fuzzyMatchRanges(const QString &target, const QString &query)
+{
+    const QString foldedTarget = target.toLower();
+    const QString foldedQuery = query.toLower();
+    // Ranges address the original string; folding must not change its indices.
+    if (foldedTarget.size() != target.size() || foldedQuery.size() != query.size()) {
+        return {};
+    }
+
+    QVector<QPair<qsizetype, qsizetype>> ranges;
+    qsizetype col = 0;
+    for (qsizetype row = 0; row < foldedQuery.size(); ++row) {
+        const QChar queryChar = foldedQuery.at(row);
+        const bool queryIsSeparator = isSeparator(queryChar);
+
+        qsizetype found = -1;
+        while (col < foldedTarget.size()) {
+            const QChar targetChar = foldedTarget.at(col);
+            const bool separatorMatch = queryIsSeparator && isSeparator(targetChar);
+            if (separatorMatch || (!queryIsSeparator && targetChar == queryChar)) {
+                found = col++;
+                break;
+            }
+            ++col;
+        }
+
+        if (found < 0) {
+            // The matcher may skip a query separator that has no counterpart in the target.
+            if (queryIsSeparator && row + 1 < foldedQuery.size()) {
+                continue;
+            }
+            return {};
+        }
+
+        if (!ranges.isEmpty() && ranges.last().first + ranges.last().second == found) {
+            ++ranges.last().second;
+        } else {
+            ranges.append({found, 1});
+        }
+    }
+    return ranges;
 }
 
 bool passesThreshold(int score, int queryLength, int skipped, Sensitivity sensitivity)

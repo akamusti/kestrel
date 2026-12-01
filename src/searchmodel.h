@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QQmlEngine>
+#include <QString>
 #include <QTimer>
 #include <QVariantList>
 #include <QVector>
@@ -42,6 +43,7 @@ public:
         KindRole,
         TerminalRole,
         SourceRole,
+        HighlightedNameRole,
     };
     Q_ENUM(Roles)
 
@@ -109,6 +111,7 @@ private:
         int score = 0;
         double frecency = 1.0;
         int section = 0;
+        QString highlightedName;
     };
 
     void rebuild(bool incremental = false);

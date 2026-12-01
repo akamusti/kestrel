@@ -29,7 +29,7 @@ Ranking and `.desktop` parsing changes require tests in `tests/tst_core.cpp`.
   only the previous candidate set; fall back to a full scan on deletion, separator changes,
   filter/index changes and empty queries. Patch the model with row ranges instead of
   `beginResetModel()`.
-- [ ] **Match highlighting.** Expose the matched character ranges from C++ and render them in
+- [x] **Match highlighting.** Expose the matched character ranges from C++ and render them in
   the result delegate, so the user can see why a row matched.
 
 ## P1 — ranking and desktop-entry fidelity

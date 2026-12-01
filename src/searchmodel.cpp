@@ -60,6 +60,28 @@ QString clipboardPreview(const QString &text, int limit)
     return flat.left(limit);
 }
 
+/// Styled-text name with matched runs wrapped in <b>. Built in C++ so QML only paints it.
+QString highlightedName(const QString &name, const QString &query)
+{
+    const auto ranges = fuzzyMatchRanges(name, query);
+    if (ranges.isEmpty()) {
+        return name.toHtmlEscaped();
+    }
+
+    QString html;
+    html.reserve(name.size() + 16 * ranges.size());
+    qsizetype pos = 0;
+    for (const auto &range : ranges) {
+        html += name.mid(pos, range.first - pos).toHtmlEscaped();
+        html += QStringLiteral("<b>");
+        html += name.mid(range.first, range.second).toHtmlEscaped();
+        html += QStringLiteral("</b>");
+        pos = range.first + range.second;
+    }
+    html += name.mid(pos).toHtmlEscaped();
+    return html;
+}
+
 } // namespace
 
 SearchModel::SearchModel(QObject *parent)
@@ -233,6 +255,7 @@ QHash<int, QByteArray> SearchModel::roleNames() const
         {KindRole, QByteArrayLiteral("kind")},
         {TerminalRole, QByteArrayLiteral("isTerminal")},
         {SourceRole, QByteArrayLiteral("source")},
+        {HighlightedNameRole, QByteArrayLiteral("highlightedName")},
     };
 }
 
@@ -382,6 +405,8 @@ QVariant SearchModel::data(const QModelIndex &index, int role) const
         return entry.id;
     case NameRole:
         return entry.name;
+    case HighlightedNameRole:
+        return result.highlightedName;
     case SubtitleRole:
         return entry.comment.isEmpty() ? entry.genericName : entry.comment;
     case IconRole:
@@ -846,6 +871,7 @@ void SearchModel::rebuild(bool incremental)
             result.score = scored.at(i).score;
             result.frecency = scored.at(i).frecency;
             result.section = ResultsSection;
+            result.highlightedName = highlightedName(m_entries.at(result.entryIndex).name, query);
             results.append(result);
         }
     }
@@ -889,7 +915,8 @@ void SearchModel::applyResults(QVector<Result> &&results)
     const auto sameRow = [](const Result &a, const Result &b) {
         return a.kind == b.kind && a.entryIndex == b.entryIndex
             && a.runnerIndex == b.runnerIndex && a.fileIndex == b.fileIndex
-            && a.clipboardIndex == b.clipboardIndex && a.section == b.section;
+            && a.clipboardIndex == b.clipboardIndex && a.section == b.section
+            && a.highlightedName == b.highlightedName;
     };
 
     const qsizetype oldCount = m_results.size();
