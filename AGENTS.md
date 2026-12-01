@@ -21,7 +21,7 @@ hands off the keys."*
 | Layer | Technology | Note |
 |---|---|---|
 | Language | C++20 | `CMAKE_CXX_EXTENSIONS OFF` |
-| UI | Qt 6.11 + QML (Qt Quick, Qt Quick Controls "Basic") | Kirigami optional, not a dependency yet |
+| UI | Qt 6.6+ + QML (Qt Quick, Qt Quick Controls "Basic") | CI builds with 6.8.3; Kirigami is not a dependency |
 | IPC | QtDBus | KDE KGlobalAccel global shortcut |
 | Build | CMake ≥ 3.21 + Ninja | uses `qt_add_qml_module` |
 | Test | Qt Test | `ctest` |
@@ -49,31 +49,44 @@ Fast headless verification (catches QML errors without a session):
 QT_QPA_PLATFORM=offscreen ./build/kestrel --quit-after-first-frame
 ```
 
+Keystroke-cost benchmark (300 apps, full scan vs candidate reuse):
+
+```bash
+./build/tst_core benchmarkKeystrokeLatency -v2
+```
+
 ## 4. Directory map
 
 ```
 CMakeLists.txt          # single build definition; update when adding a .cpp
 AGENTS.md               # this file — the rules
+ROADMAP.md              # fuzzel-derived implementation queue (P0/P1/P2)
 README.md               # user-facing intro and roadmap
 docs/re/                # reverse-engineering notes (Raycast behaviour, KRunner contracts)
 src/
   main.cpp              # QGuiApplication, style, image provider, QML loading, single instance
-  desktopentry.{h,cpp}  # .desktop parsing, XDG scan, Exec field codes
+  desktopentry.{h,cpp}  # .desktop parsing, XDG scan, folded-field cache, Exec field codes
   appindex.{h,cpp}      # application index: background scan, entry list for QML
   calculator.{h,cpp}    # inline arithmetic, unit conversion and date/time queries
-  ranker.{h,cpp}        # fuzzy matcher, thresholds, frecency, search-term tiers
+  ranker.{h,cpp}        # fuzzy matcher, match ranges, thresholds, frecency, search-term tiers
   usagestore.{h,cpp}    # frecency anchors, learned terms, aliases (QSettings, deferred flush)
-  searchmodel.{h,cpp}   # query -> ranked results (sections) + launch()
-  launcher.{h,cpp}      # QProcess launcher, terminal wrapping
-  iconimageprovider.{h,cpp}  # image://icon/<theme-name> resolver
+  searchmodel.{h,cpp}   # query -> ranked results (sections), incremental filtering, launch()
+  krunnerclient.{h,cpp} # KRunner D-Bus discovery, debounced Match/Run
+  filesearchclient.{h,cpp}  # fd/find subprocess for file search
+  clipboardstore.{h,cpp}    # clipboard history and snippets
+  launcher.{h,cpp}      # D-Bus activation or QProcess launch, terminal wrapping
+  kglobalaccelclient.{h,cpp} # KGlobalAccel D-Bus registration of the global shortcut
+  autostartmanager.{h,cpp}  # optional user-level autostart entry
+  iconimageprovider.{h,cpp} # image://icon/<theme-name-or-path> resolver
 qml/
-  Main.qml              # window, search bar, list, shortcuts, footer
+  Main.qml              # window, search bar, list, shortcuts, footer, layer-shell surface
   ResultDelegate.qml    # single result row
   ShortcutHint.qml      # footer key-cap chip
   ActionPanel.qml       # Ctrl+K overlay list
   Toast.qml             # transient "Copied" confirmation
+  SettingsView.qml      # settings sheet (appearance, search, startup, about)
 tests/
-  tst_core.cpp          # matcher, threshold, frecency and .desktop parsing tests
+  tst_core.cpp          # matcher, ranking, .desktop parsing, D-Bus and benchmark tests
 ```
 
 Layer rule: **QML never contains business logic.** Parsing, ranking and process launching live in
@@ -127,6 +140,7 @@ QML:
 - Commit messages are written in English, always.
 - One commit, one logical change. Subjects like "WIP", "fixes", "update" are rejected.
 - The body explains *why*; *what* is in the diff.
+- No generated footers: no co-author trailers, sign-offs or similar boilerplate.
 - `main` is never knowingly left broken: build and tests must be green before you hand back.
 
 ## 9. Roadmap (ordered)
@@ -139,10 +153,12 @@ QML:
 6. [x] Calculator / unit / date inline results
 7. [x] File search (Baloo/`kio` or an `fd` subprocess)
 8. [x] Clipboard history and snippets
-9. [ ] Settings UI, Breeze palette, i18n
+9. [ ] Breeze palette and i18n (the Settings UI itself already exists)
 10. [ ] Extension API (Raycast-shaped manifest, JSON-RPC process runtime)
 
 Stay inside this order. If a change jumps the queue, justify it in the commit body.
+`ROADMAP.md` holds the fuzzel-derived implementation queue (P0/P1/P2); it refines this list and
+never reorders it.
 
 ## 10. Working protocol for agents
 
@@ -169,10 +185,5 @@ Stay inside this order. If a change jumps the queue, justify it in the commit bo
    refresh `.env.example` with placeholder values and the variable names. If personal data is
    found, remove or anonymize it rather than moving it into `.env`. Do not commit or push while
    the scan still reports a finding, and state the scan result in the handback.
-10. When asked to commit and push, use an English Conventional Commit message and push the verified
-    change to the configured GitHub remote. Include this trailer in every commit unless the user
-    explicitly opts out:
-
-    ```text
-    Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
-    ```
+10. When asked to commit and push, use an English Conventional Commit message with no generated
+    footers, and push the verified change to the configured GitHub remote.
