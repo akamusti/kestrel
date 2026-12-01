@@ -169,11 +169,7 @@ never reorders it.
 5. If a change affects the performance budget, report the measurement command and result.
 6. Never add a dependency silently; call out `CMakeLists.txt` changes in the report.
 7. Never mark something as done when it is not; say plainly what is unfinished.
-8. AppImage packages are built by the repository's GitHub Actions workflow, not by an unverified
-   local packaging substitute. When starting an AppImage workflow, check its run to completion;
-   report failures and the failing step to the user, and do not claim an AppImage is available until
-   the run succeeds and uploads its artifact.
-9. **Secret and personal-data gate — run it at the end of every change, before `git add`, commit and
+8. **Secret and personal-data gate — run it at the end of every change, before `git add`, commit and
    push.** Scan the changed files and the complete diff, including untracked files, for:
    tokens, API keys, passwords, private keys, cookies, session/refresh tokens, webhooks and DSNs;
    and for personal data such as real names, e-mail addresses, phone numbers, home addresses,
@@ -185,5 +181,5 @@ never reorders it.
    refresh `.env.example` with placeholder values and the variable names. If personal data is
    found, remove or anonymize it rather than moving it into `.env`. Do not commit or push while
    the scan still reports a finding, and state the scan result in the handback.
-10. When asked to commit and push, use an English Conventional Commit message with no generated
+9. When asked to commit and push, use an English Conventional Commit message with no generated
     footers, and push the verified change to the configured GitHub remote.

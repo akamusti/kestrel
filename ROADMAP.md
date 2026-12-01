@@ -66,4 +66,4 @@ Ranking and `.desktop` parsing changes require tests in `tests/tst_core.cpp`.
 - Snippets are stored but never surfaced as results.
 - Wayland keystroke buffering/replay on toggle is not implemented.
 - CMake does not declare the `org.kde.layershell` QML plugin; AGENTS.md/CI/README disagree on the
-  Qt version; README still says no AppImages although the workflow uploads them.
+  Qt version.

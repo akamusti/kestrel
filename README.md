@@ -33,7 +33,7 @@ work; see the [Roadmap](#roadmap) for what's next.
 
 On Fedora: `sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel cmake ninja-build gcc-c++`.
 On Arch: `sudo pacman -S qt6-base qt6-declarative cmake ninja`.
-On Debian/Ubuntu the packaged Qt is older than 6.6; use the AppImage below or a newer distribution.
+On Debian/Ubuntu the packaged Qt is older than 6.6; use a newer distribution.
 
 ## Build from source
 
@@ -60,8 +60,8 @@ QT_QPA_PLATFORM=offscreen ./build/kestrel --quit-after-first-frame
 
 ## Installing
 
-The recommended way to install Kestrel is to **build from source**. There are no pre-built binaries
-or AppImages; compiling the source code is the supported install path.
+The recommended way to install Kestrel is to **build from source**. There are no pre-built binaries;
+compiling the source code is the supported install path.
 
 Follow [Build from source](#build-from-source), then run these commands from the Kestrel source
 directory to install it under `~/.local`:
@@ -102,8 +102,8 @@ shortcut that starts it on demand:
 
 #### Manual alternative: make a KDE shortcut that starts or toggles Kestrel
 
-1. First make sure Kestrel runs by opening it once. For an AppImage, open the file you downloaded;
-   for a source install, open **Kestrel** from the application menu.
+1. First make sure Kestrel runs by opening it once. For a source install, open **Kestrel** from the
+   application menu.
 2. Open **System Settings** and select **Shortcuts** (in some Plasma versions this is under
    **Keyboard**).
 3. Select **Add New… → Command or Script…**.
@@ -111,12 +111,10 @@ shortcut that starts it on demand:
 5. In **Command**, enter the full path to the app followed by `--toggle`. For example:
 
    ```text
-   /home/alex/Applications/Kestrel.AppImage --toggle
+   ~/.local/bin/kestrel --toggle
    ```
 
-   For a source install, use `/home/alex/.local/bin/kestrel --toggle` instead. Replace `alex` with
-   your Linux username. If the path contains spaces, put the path to the app in double quotes, for
-   example `"/home/alex/My Apps/Kestrel.AppImage" --toggle`.
+   If the path contains spaces, put the path to the app in double quotes.
 6. Select the shortcut field, press the key combination you want (for example `Meta+Space`), then
    select **Apply**.
 7. Test it: close Kestrel, press the new shortcut to start it, then press the shortcut again to hide
@@ -129,8 +127,8 @@ shortcut; change one of them under **System Settings → Keyboard → Shortcuts*
 
 #### Use Kestrel's built-in shortcut
 
-Start Kestrel from the application menu or by opening the AppImage. While it is running, its
-default `Meta+Space` shortcut toggles the palette. You can change this action under **System
+Start Kestrel from the application menu. While it is running, its default `Meta+Space` shortcut
+toggles the palette. You can change this action under **System
 Settings → Keyboard → Shortcuts → Kestrel**. If the app is closed, this built-in shortcut cannot
 start it; use the KDE command shortcut above for that.
 
@@ -138,7 +136,7 @@ If a shortcut does not work, first check that its command starts Kestrel when ru
 For example:
 
 ```bash
-~/Applications/Kestrel-*.AppImage --toggle
+~/.local/bin/kestrel --toggle
 ```
 
 Notes:
