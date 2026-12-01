@@ -189,8 +189,8 @@ Kestrel answers common queries locally, without an extension or a D-Bus round tr
 `Ctrl+K` opens the action panel for the selected row: open it, copy the name, desktop ID, command
 or URL, or open an application's `.desktop` file. `Ctrl+P` cycles the result sources so KRunner or
 local calculator results can be isolated. When a query has no local result, Kestrel offers to search
-the web. The default engine is DuckDuckGo; set `web/searchUrl` (with a `%1` placeholder) in
-`~/.config/Kestrel/kestrel.conf` to use another one.
+the web. The Settings -> Search page lets you choose DuckDuckGo, Google, Bing, Brave, or a custom
+search URL with a `%1` placeholder.
 
 Inline results are computed in C++ on the search path, so they never wait for a runner or touch the
 disk. The web fallback appears after a short grace period, so it does not flash for queries that

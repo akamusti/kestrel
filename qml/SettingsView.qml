@@ -38,6 +38,14 @@ Item {
         { id: "solarized", name: qsTr("Solarized"), bg: "#002b36", fg: "#eee8d5" }
     ]
 
+    readonly property var webSearchEngines: [
+        { name: qsTr("DuckDuckGo"), url: "https://duckduckgo.com/?q=%1" },
+        { name: qsTr("Google"), url: "https://www.google.com/search?q=%1" },
+        { name: qsTr("Bing"), url: "https://www.bing.com/search?q=%1" },
+        { name: qsTr("Brave"), url: "https://search.brave.com/search?q=%1" },
+        { name: qsTr("Custom"), url: "" }
+    ]
+
     property int currentPage: 0
     readonly property var pages: [qsTr("Appearance"), qsTr("Search"), qsTr("Startup"), qsTr("About")]
 
@@ -45,7 +53,16 @@ Item {
         visible = true
         currentPage = 0
         webSearchField.text = settingsView.webSearchUrl
+        webSearchEngine.currentIndex = settingsView.webSearchEngineIndex(settingsView.webSearchUrl)
         forceActiveFocus()
+    }
+
+    function webSearchEngineIndex(url) {
+        for (let i = 0; i < settingsView.webSearchEngines.length - 1; ++i) {
+            if (settingsView.webSearchEngines[i].url === url)
+                return i
+        }
+        return settingsView.webSearchEngines.length - 1
     }
 
     function close() {
@@ -255,19 +272,30 @@ Item {
                             font.pixelSize: 12
                         }
 
+                        ComboBox {
+                            id: webSearchEngine
+                            width: parent.width
+                            model: settingsView.webSearchEngines.map(engine => engine.name)
+                            onActivated: (index) => {
+                                if (index >= settingsView.webSearchEngines.length - 1)
+                                    return
+
+                                const url = settingsView.webSearchEngines[index].url
+                                webSearchField.text = url
+                                settingsView.webSearchUrlEdited(url)
+                            }
+                        }
+
                         TextField {
                             id: webSearchField
                             width: parent.width
                             text: settingsView.webSearchUrl
                             placeholderText: "https://duckduckgo.com/?q=%1"
-                            onEditingFinished: settingsView.webSearchUrlEdited(text)
-                        }
-
-                        Button {
-                            text: qsTr("Reset to DuckDuckGo")
-                            onClicked: {
-                                webSearchField.text = "https://duckduckgo.com/?q=%1"
-                                settingsView.webSearchUrlEdited(webSearchField.text)
+                            visible: webSearchEngine.currentIndex
+                                     === settingsView.webSearchEngines.length - 1
+                            onEditingFinished: {
+                                if (text.indexOf("%1") >= 0)
+                                    settingsView.webSearchUrlEdited(text)
                             }
                         }
                     }
