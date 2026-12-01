@@ -22,6 +22,13 @@ struct DesktopEntry
     QStringList categories;
     bool terminal = false;
     bool dbusActivatable = false;
+
+    /// Case-folded copies of the searchable fields. Built once in the scan worker so the
+    /// per-keystroke search path never has to allocate a folded copy of a desktop entry.
+    QString nameFolded;
+    QString genericNameFolded;
+    QString commentFolded;
+    QStringList keywordsFolded;
 };
 
 struct DesktopScan
@@ -33,6 +40,12 @@ struct DesktopScan
 
 /// `applications` directories from the XDG data dirs, in precedence order.
 QVector<QString> applicationDirectories();
+
+/// Fills any missing case-folded search fields. Safe to call more than once.
+void ensureFoldedFields(DesktopEntry &entry);
+
+/// Fills the folded fields of every entry in a scanned list.
+void ensureFoldedFields(QVector<DesktopEntry> &entries);
 
 /// Parses a single .desktop file. Returns an empty entry when it is hidden or not an application.
 DesktopEntry parseDesktopFile(const QString &path, bool *ok = nullptr);

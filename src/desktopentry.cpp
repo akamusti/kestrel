@@ -1,5 +1,7 @@
 #include "desktopentry.h"
 
+#include "ranker.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -154,6 +156,32 @@ QString localizedValue(const QHash<QString, QString> &values, const QString &key
 
 } // namespace
 
+void ensureFoldedFields(DesktopEntry &entry)
+{
+    if (entry.nameFolded.isEmpty() && !entry.name.isEmpty()) {
+        entry.nameFolded = foldText(entry.name);
+    }
+    if (entry.genericNameFolded.isEmpty() && !entry.genericName.isEmpty()) {
+        entry.genericNameFolded = foldText(entry.genericName);
+    }
+    if (entry.commentFolded.isEmpty() && !entry.comment.isEmpty()) {
+        entry.commentFolded = foldText(entry.comment);
+    }
+    if (entry.keywordsFolded.isEmpty() && !entry.keywords.isEmpty()) {
+        entry.keywordsFolded.reserve(entry.keywords.size());
+        for (const QString &keyword : entry.keywords) {
+            entry.keywordsFolded.append(foldText(keyword));
+        }
+    }
+}
+
+void ensureFoldedFields(QVector<DesktopEntry> &entries)
+{
+    for (DesktopEntry &entry : entries) {
+        ensureFoldedFields(entry);
+    }
+}
+
 QString executableFileName(const QString &execRaw)
 {
     qsizetype index = 0;
@@ -232,6 +260,8 @@ DesktopEntry parseDesktopFile(const QString &path, bool *ok)
     if (entry.execRaw.isEmpty()) {
         return {};
     }
+
+    ensureFoldedFields(entry);
 
     if (ok) {
         *ok = true;

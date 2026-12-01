@@ -72,6 +72,7 @@ private slots:
     void calculatorConvertsUnits();
     void calculatorHandlesDates();
     void parsesDesktopEntry();
+    void cachesFoldedDesktopEntryFields();
     void skipsHiddenAndNonApplicationEntries();
     void expandsExecFieldCodes();
     void resolvesExecutableFileName();
@@ -313,6 +314,41 @@ void TestCore::parsesDesktopEntry()
     QVERIFY(entry.terminal);
     QVERIFY(entry.dbusActivatable);
     QCOMPARE(entry.keywords, QStringList({QStringLiteral("ex"), QStringLiteral("demo")}));
+}
+
+void TestCore::cachesFoldedDesktopEntryFields()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString path = dir.filePath(QStringLiteral("org.example.Folded.desktop"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+    file.write("[Desktop Entry]\n"
+               "Type=Application\n"
+               "Name=Örnek Uygulama\n"
+               "GenericName=GÖRÜNTÜLE\n"
+               "Comment=Kütüphane Yöneticisi\n"
+               "Exec=ornek\n"
+               "Keywords=Kütüphane;Dosya;\n");
+    file.close();
+
+    bool ok = false;
+    const DesktopEntry parsed = parseDesktopFile(path, &ok);
+    QVERIFY(ok);
+    QCOMPARE(parsed.nameFolded, foldText(parsed.name));
+    QCOMPARE(parsed.genericNameFolded, foldText(parsed.genericName));
+    QCOMPARE(parsed.commentFolded, foldText(parsed.comment));
+    QCOMPARE(parsed.keywordsFolded, QStringList({foldText(QStringLiteral("Kütüphane")),
+                                                 foldText(QStringLiteral("Dosya"))}));
+
+    // Entries built outside the scanner are folded once before they reach the search path.
+    DesktopEntry manual;
+    manual.name = QStringLiteral("Firefox");
+    manual.keywords = QStringList({QStringLiteral("Browser")});
+    ensureFoldedFields(manual);
+    QCOMPARE(manual.nameFolded, QStringLiteral("firefox"));
+    QCOMPARE(manual.keywordsFolded, QStringList({QStringLiteral("browser")}));
 }
 
 void TestCore::skipsHiddenAndNonApplicationEntries()

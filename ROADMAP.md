@@ -22,7 +22,7 @@ Ranking and `.desktop` parsing changes require tests in `tests/tst_core.cpp`.
 
 ## P0 — hot path (in progress)
 
-- [ ] **Folded metadata cache.** Compute case-folded `name`, `GenericName`, `Comment` and
+- [x] **Folded metadata cache.** Compute case-folded `name`, `GenericName`, `Comment` and
   `Keywords` once in the background index scan; the search path reuses them instead of
   allocating a folded copy per field per keystroke.
 - [ ] **Incremental filtering.** When a query grows by one non-separator character, re-score

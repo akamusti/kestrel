@@ -1,5 +1,6 @@
 #include "searchmodel.h"
 
+#include "desktopentry.h"
 #include "launcher.h"
 #include "ranker.h"
 
@@ -102,9 +103,11 @@ void SearchModel::setIndex(AppIndex *indexed)
     if (m_index) {
         connect(m_index, &AppIndex::ready, this, [this] {
             m_entries = m_index->entries();
+            ensureFoldedFields(m_entries);
             rebuild();
         });
         m_entries = m_index->entries();
+        ensureFoldedFields(m_entries);
     } else {
         m_entries.clear();
     }
@@ -679,12 +682,13 @@ void SearchModel::rebuild()
     QVector<Scored> scored;
     scored.reserve(m_entries.size());
 
-    const auto fieldScore = [&foldedQuery, &query](const QString &text, int weight) {
-        if (text.isEmpty()) {
+    // Field text is already case-folded by the index scan; do not allocate a folded copy here.
+    const auto fieldScore = [&foldedQuery, &query](const QString &foldedText, int weight) {
+        if (foldedText.isEmpty()) {
             return kNoMatch;
         }
         int skipped = 0;
-        const int raw = fuzzyScore(foldText(text), foldedQuery, &skipped);
+        const int raw = fuzzyScore(foldedText, foldedQuery, &skipped);
         if (raw == kNoMatch) {
             return kNoMatch;
         }
@@ -703,9 +707,8 @@ void SearchModel::rebuild()
             item.entryIndex = i;
             item.frecency = frecencyScore(usage.anchor, now);
 
-            const QString foldedName = foldText(entry.name);
-            item.exactTitle = foldedName == foldedQuery;
-            item.prefixTitle = !item.exactTitle && foldedName.startsWith(foldedQuery);
+            item.exactTitle = entry.nameFolded == foldedQuery;
+            item.prefixTitle = !item.exactTitle && entry.nameFolded.startsWith(foldedQuery);
 
             const QString alias = m_usage->alias(entry.id);
             if (!alias.isEmpty()) {
@@ -721,12 +724,12 @@ void SearchModel::rebuild()
                 item.termTier = std::max(item.termTier, searchTermTier(term, query));
             }
 
-            item.score = std::max({fieldScore(entry.name, kTitleWeight),
-                                   fieldScore(entry.genericName, kGenericNameWeight),
-                                   fieldScore(entry.comment, kCommentWeight)});
+            item.score = std::max({fieldScore(entry.nameFolded, kTitleWeight),
+                                   fieldScore(entry.genericNameFolded, kGenericNameWeight),
+                                   fieldScore(entry.commentFolded, kCommentWeight)});
 
             int keywordScore = kNoMatch;
-            for (const QString &keyword : entry.keywords) {
+            for (const QString &keyword : entry.keywordsFolded) {
                 keywordScore = std::max(keywordScore, fieldScore(keyword, kKeywordWeight));
             }
             item.score = std::max(item.score, keywordScore);
