@@ -29,6 +29,9 @@ struct DesktopEntry
     QString genericNameFolded;
     QString commentFolded;
     QStringList keywordsFolded;
+    QString idFolded;          ///< file name without the `.desktop` suffix
+    QString execFolded;        ///< Exec line with field codes removed
+    QStringList categoriesFolded;
 };
 
 struct DesktopScan
@@ -47,7 +50,8 @@ void ensureFoldedFields(DesktopEntry &entry);
 /// Fills the folded fields of every entry in a scanned list.
 void ensureFoldedFields(QVector<DesktopEntry> &entries);
 
-/// Parses a single .desktop file. Returns an empty entry when it is hidden or not an application.
+/// Parses a single .desktop file. Returns an empty entry when it is hidden, not an
+/// application, or disabled for this session (`TryExec`, `OnlyShowIn`, `NotShowIn`).
 DesktopEntry parseDesktopFile(const QString &path, bool *ok = nullptr);
 
 /// Scans every XDG directory; when an id appears twice, the first one wins.

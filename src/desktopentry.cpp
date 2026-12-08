@@ -122,22 +122,100 @@ bool parseInto(const QString &path, QHash<QString, QString> *values)
     return true;
 }
 
+/// Message locale in the `ll_CC.ENCODING@modifier` form, preferring the environment over
+/// `QLocale` so that the modifier survives (QLocale drops it).
+QString messageLocale()
+{
+    for (const char *variable : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
+        const QString value = qEnvironmentVariable(variable);
+        if (!value.isEmpty()) {
+            return value;
+        }
+    }
+    return QLocale::system().name();
+}
+
+/// Lookup order from the desktop entry specification:
+/// `ll_CC@modifier`, `ll_CC`, `ll@modifier`, `ll`.
 QStringList localeTags()
 {
-    QString tag = QLocale::system().name(); // e.g. "tr_TR"
-    if (const qsizetype at = tag.indexOf(u'@'); at > 0) {
+    QString tag = messageLocale();
+    QString modifier;
+    if (const qsizetype at = tag.indexOf(u'@'); at >= 0) {
+        modifier = tag.mid(at + 1);
         tag.truncate(at);
     }
-    QStringList tags;
-    if (tag.isEmpty() || tag == QLatin1String("C")) {
-        return tags;
+    if (const qsizetype dot = tag.indexOf(u'.'); dot >= 0) {
+        tag.truncate(dot); // the encoding is not part of desktop entry keys
     }
     tag.replace(u'-', u'_');
-    tags << tag;
-    if (tag.size() > 2) {
-        tags << tag.left(2);
+    if (tag.isEmpty() || tag == QLatin1String("C") || tag == QLatin1String("POSIX")) {
+        return {};
     }
+
+    const QString language = tag.left(2);
+    const bool hasCountry = tag.size() > 2;
+    QStringList tags;
+    if (hasCountry && !modifier.isEmpty()) {
+        tags << tag + u'@' + modifier;
+    }
+    if (hasCountry) {
+        tags << tag;
+    }
+    if (!modifier.isEmpty()) {
+        tags << language + u'@' + modifier;
+    }
+    tags << language;
+    tags.removeDuplicates();
     return tags;
+}
+
+QStringList currentDesktops()
+{
+    QStringList desktops = qEnvironmentVariable("XDG_CURRENT_DESKTOP")
+                               .split(u':', Qt::SkipEmptyParts);
+    for (QString &desktop : desktops) {
+        desktop = desktop.trimmed();
+    }
+    desktops.removeAll(QString());
+    return desktops;
+}
+
+/// `OnlyShowIn` / `NotShowIn` against `$XDG_CURRENT_DESKTOP`. With an unknown desktop the
+/// entry is hidden when `OnlyShowIn` is set: the specification forbids showing it anywhere
+/// that is not listed, and an unknown environment cannot be proven to be listed.
+bool shownOnCurrentDesktop(const QHash<QString, QString> &values)
+{
+    const QStringList current = currentDesktops();
+
+    const QStringList onlyShowIn = splitList(values.value(QStringLiteral("OnlyShowIn")));
+    if (!onlyShowIn.isEmpty()
+        && std::none_of(onlyShowIn.cbegin(), onlyShowIn.cend(),
+                        [&current](const QString &desktop) { return current.contains(desktop); })) {
+        return false;
+    }
+
+    const QStringList notShowIn = splitList(values.value(QStringLiteral("NotShowIn")));
+    return std::none_of(notShowIn.cbegin(), notShowIn.cend(),
+                        [&current](const QString &desktop) { return current.contains(desktop); });
+}
+
+/// `TryExec` is a binary name (searched in `$PATH`) or an absolute path. A missing binary
+/// means the entry would not launch, so it is dropped.
+bool tryExecAvailable(const QHash<QString, QString> &values)
+{
+    const QString tryExec = unescapeValue(values.value(QStringLiteral("TryExec"))).trimmed();
+    return tryExec.isEmpty() || !QStandardPaths::findExecutable(tryExec).isEmpty();
+}
+
+/// The Exec line without field codes: `%U` or `%f` are not something the user searches for.
+QString searchableExec(const QString &execRaw)
+{
+    static const QRegularExpression fieldCode(QStringLiteral("%[a-zA-Z]"));
+    QString exec = execRaw;
+    exec.remove(fieldCode);
+    exec.replace(QStringLiteral("%%"), QStringLiteral("%"));
+    return exec.trimmed();
 }
 
 QString localizedValue(const QHash<QString, QString> &values, const QString &key)
@@ -171,6 +249,18 @@ void ensureFoldedFields(DesktopEntry &entry)
         entry.keywordsFolded.reserve(entry.keywords.size());
         for (const QString &keyword : entry.keywords) {
             entry.keywordsFolded.append(foldText(keyword));
+        }
+    }
+    if (entry.idFolded.isEmpty() && !entry.id.isEmpty()) {
+        entry.idFolded = foldText(QFileInfo(entry.id).completeBaseName());
+    }
+    if (entry.execFolded.isEmpty() && !entry.execRaw.isEmpty()) {
+        entry.execFolded = foldText(searchableExec(entry.execRaw));
+    }
+    if (entry.categoriesFolded.isEmpty() && !entry.categories.isEmpty()) {
+        entry.categoriesFolded.reserve(entry.categories.size());
+        for (const QString &category : entry.categories) {
+            entry.categoriesFolded.append(foldText(category));
         }
     }
 }
@@ -235,6 +325,12 @@ DesktopEntry parseDesktopFile(const QString &path, bool *ok)
         return {};
     }
     if (values.value(QStringLiteral("NoDisplay")) == QLatin1String("true")) {
+        return {};
+    }
+    if (!shownOnCurrentDesktop(values)) {
+        return {};
+    }
+    if (!tryExecAvailable(values)) {
         return {};
     }
 

@@ -164,9 +164,11 @@ Notes:
 
 ## How ranking works
 
-Each application is scored four times — name, keywords, generic name, comment — using a dynamic
-programming fuzzy matcher that rewards word starts and penalises gaps. A match must clear Raycast's
-*medium* sensitivity threshold to be shown. Surviving results are sorted by match class first (exact
+Each application is scored across name, desktop file name, keywords, Exec, generic name,
+categories and comment using a dynamic programming fuzzy matcher that rewards word starts and
+penalises gaps. A match must clear Raycast's *medium* sensitivity threshold to be shown. Entries
+are dropped at scan time when `TryExec` names a missing binary or `OnlyShowIn`/`NotShowIn` exclude
+the current desktop. Surviving results are sorted by match class first (exact
 alias, exact learned term, exact title, prefix, overbounds), then score, then **frecency**: an
 exponential score with a 10-day half-life, +100 points per launch. Queries that opened an item stay
 associated with it for 17 days, so `ff` keeps meaning Firefox.

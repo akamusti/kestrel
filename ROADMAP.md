@@ -36,8 +36,8 @@ Ranking and `.desktop` parsing changes require tests in `tests/tst_core.cpp`.
 
 - [ ] Word-boundary, segment-count and first-match-position tie-breakers in the comparator.
 - [ ] Configurable search sensitivity; bounded exact-first and typo-tolerant paths.
-- [ ] Match `.desktop` filename, `Exec` and `Categories` in addition to the current four fields.
-- [ ] `TryExec`, `OnlyShowIn`/`NotShowIn` and locale modifiers (`ll_CC@modifier`) in the scanner.
+- [x] Match `.desktop` filename, `Exec` and `Categories` in addition to the current four fields.
+- [x] `TryExec`, `OnlyShowIn`/`NotShowIn` and locale modifiers (`ll_CC@modifier`) in the scanner.
 - [ ] Desktop actions and KRunner `Actions()` surfaced through the Ctrl+K action panel.
 - [ ] Learned-term TTL: implement the documented 17-day window or correct the documentation.
 

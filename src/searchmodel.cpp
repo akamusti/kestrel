@@ -25,8 +25,11 @@ constexpr int kWebFallbackDelayMs = 150;
 // Score weights per field, mirroring Raycast's emphasis on title over metadata.
 constexpr int kTitleWeight = 10;
 constexpr int kKeywordWeight = 5;
+constexpr int kFileNameWeight = 4;
 constexpr int kGenericNameWeight = 3;
+constexpr int kExecWeight = 3;
 constexpr int kCommentWeight = 1;
+constexpr int kCategoryWeight = 1;
 
 constexpr auto kDefaultWebSearch = "https://duckduckgo.com/?q=%1";
 
@@ -754,15 +757,21 @@ void SearchModel::rebuild(bool incremental)
                 item.termTier = std::max(item.termTier, searchTermTier(term, query));
             }
 
+            const auto listScore = [&fieldScore](const QStringList &foldedItems, int weight) {
+                int best = kNoMatch;
+                for (const QString &foldedItem : foldedItems) {
+                    best = std::max(best, fieldScore(foldedItem, weight));
+                }
+                return best;
+            };
+
             item.score = std::max({fieldScore(entry.nameFolded, kTitleWeight),
                                    fieldScore(entry.genericNameFolded, kGenericNameWeight),
-                                   fieldScore(entry.commentFolded, kCommentWeight)});
-
-            int keywordScore = kNoMatch;
-            for (const QString &keyword : entry.keywordsFolded) {
-                keywordScore = std::max(keywordScore, fieldScore(keyword, kKeywordWeight));
-            }
-            item.score = std::max(item.score, keywordScore);
+                                   fieldScore(entry.commentFolded, kCommentWeight),
+                                   fieldScore(entry.idFolded, kFileNameWeight),
+                                   fieldScore(entry.execFolded, kExecWeight),
+                                   listScore(entry.keywordsFolded, kKeywordWeight),
+                                   listScore(entry.categoriesFolded, kCategoryWeight)});
 
             const bool matched = item.aliasTier > 0 || item.termTier > 0 || item.exactTitle
                 || item.prefixTitle || item.score != kNoMatch;

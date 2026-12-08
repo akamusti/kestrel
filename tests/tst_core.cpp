@@ -79,6 +79,9 @@ private slots:
     void parsesDesktopEntry();
     void cachesFoldedDesktopEntryFields();
     void skipsHiddenAndNonApplicationEntries();
+    void respectsTryExec();
+    void respectsOnlyShowInAndNotShowIn();
+    void localeModifiersSelectLocalizedNames();
     void expandsExecFieldCodes();
     void resolvesExecutableFileName();
     void globalShortcutIgnoresUnrelatedActions();
@@ -86,6 +89,7 @@ private slots:
     void autostartCanBeEnabledWithUserConsent();
     void autostartPromptCanBeDismissed();
     void searchModelFiltersIncrementally();
+    void desktopMetadataIsSearchable();
     void benchmarkKeystrokeLatency();
     void searchModelShowsWebFallback();
     void searchModelFiltersResultSources();
@@ -392,6 +396,48 @@ void TestCore::searchModelFiltersIncrementally()
     QCOMPARE(resetSpy.count(), 0);
 }
 
+void TestCore::desktopMetadataIsSearchable()
+{
+    const QByteArray oldDataHome = qgetenv("XDG_DATA_HOME");
+    const auto restoreEnv = qScopeGuard([&oldDataHome] {
+        if (oldDataHome.isEmpty()) {
+            qunsetenv("XDG_DATA_HOME");
+        } else {
+            qputenv("XDG_DATA_HOME", oldDataHome);
+        }
+    });
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString appDir = dir.path() + QStringLiteral("/applications");
+    QVERIFY(QDir().mkpath(appDir));
+    QFile file(appDir + QStringLiteral("/org.example.unicorntest.desktop"));
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+    file.write("[Desktop Entry]\n"
+               "Type=Application\n"
+               "Name=Weather Widget\n"
+               "Exec=unicornexec %U\n"
+               "Categories=Unicorncategory;\n");
+    file.close();
+
+    qputenv("XDG_DATA_HOME", dir.path().toUtf8());
+    AppIndex index;
+    QTRY_VERIFY(!index.isLoading());
+    SearchModel model;
+    model.setIndex(&index);
+
+    const auto firstResultName = [&model](const QString &query) {
+        model.setQuery(query);
+        return model.count() == 0 ? QString() : model.nameAt(0);
+    };
+
+    // Each query matches only the new metadata field, never the Name.
+    QCOMPARE(firstResultName(QStringLiteral("unicorntest")), QStringLiteral("Weather Widget"));
+    QCOMPARE(firstResultName(QStringLiteral("unicornexec")), QStringLiteral("Weather Widget"));
+    QCOMPARE(firstResultName(QStringLiteral("unicorncategory")),
+             QStringLiteral("Weather Widget"));
+}
+
 void TestCore::searchModelShowsWebFallback()
 {
     SearchModel model;
@@ -485,8 +531,9 @@ void TestCore::cachesFoldedDesktopEntryFields()
                "Name=Örnek Uygulama\n"
                "GenericName=GÖRÜNTÜLE\n"
                "Comment=Kütüphane Yöneticisi\n"
-               "Exec=ornek\n"
-               "Keywords=Kütüphane;Dosya;\n");
+               "Exec=ornek --flag %U\n"
+               "Keywords=Kütüphane;Dosya;\n"
+               "Categories=Utility;Graphics;\n");
     file.close();
 
     bool ok = false;
@@ -497,6 +544,11 @@ void TestCore::cachesFoldedDesktopEntryFields()
     QCOMPARE(parsed.commentFolded, foldText(parsed.comment));
     QCOMPARE(parsed.keywordsFolded, QStringList({foldText(QStringLiteral("Kütüphane")),
                                                  foldText(QStringLiteral("Dosya"))}));
+    // The file name is matched without its .desktop suffix, and %U is not searchable text.
+    QCOMPARE(parsed.idFolded, QStringLiteral("org.example.folded"));
+    QCOMPARE(parsed.execFolded, foldText(QStringLiteral("ornek --flag")));
+    QCOMPARE(parsed.categoriesFolded, QStringList({foldText(QStringLiteral("Utility")),
+                                                   foldText(QStringLiteral("Graphics"))}));
 
     // Entries built outside the scanner are folded once before they reach the search path.
     DesktopEntry manual;
@@ -529,6 +581,140 @@ void TestCore::skipsHiddenAndNonApplicationEntries()
     QVERIFY(!ok);
     parseDesktopFile(link, &ok);
     QVERIFY(!ok);
+}
+
+void TestCore::respectsTryExec()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("tryexec.desktop"));
+
+    const auto write = [&path](const QString &tryExec) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            return false;
+        }
+        file.write(("[Desktop Entry]\nType=Application\nName=TryExec\nExec=tryexec\nTryExec="
+                    + tryExec + "\n").toUtf8());
+        return true;
+    };
+
+    bool ok = false;
+    QVERIFY(write(QStringLiteral("kestrel-definitely-missing-binary")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(!ok);
+
+    // An absolute path to an existing executable is accepted.
+    QVERIFY(write(QCoreApplication::applicationFilePath()));
+    parseDesktopFile(path, &ok);
+    QVERIFY(ok);
+
+    // A bare name is resolved through $PATH.
+    QVERIFY(write(QStringLiteral("sh")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(ok);
+}
+
+void TestCore::respectsOnlyShowInAndNotShowIn()
+{
+    const QByteArray oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+    const auto restoreEnv = qScopeGuard([&oldDesktop] {
+        if (oldDesktop.isEmpty()) {
+            qunsetenv("XDG_CURRENT_DESKTOP");
+        } else {
+            qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+        }
+    });
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("showin.desktop"));
+
+    const auto write = [&path](const QString &line) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            return false;
+        }
+        file.write(("[Desktop Entry]\nType=Application\nName=ShowIn\nExec=showin\n" + line
+                    + "\n").toUtf8());
+        return true;
+    };
+
+    qputenv("XDG_CURRENT_DESKTOP", "KDE");
+    bool ok = false;
+    QVERIFY(write(QStringLiteral("OnlyShowIn=KDE;")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(ok);
+    QVERIFY(write(QStringLiteral("OnlyShowIn=GNOME;")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(!ok);
+    QVERIFY(write(QStringLiteral("NotShowIn=KDE;")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(!ok);
+    QVERIFY(write(QStringLiteral("NotShowIn=GNOME;")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(ok);
+
+    // XDG_CURRENT_DESKTOP is a colon-separated list.
+    qputenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME");
+    QVERIFY(write(QStringLiteral("OnlyShowIn=GNOME;")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(ok);
+
+    // Unknown session: OnlyShowIn cannot be satisfied, NotShowIn cannot fire.
+    qunsetenv("XDG_CURRENT_DESKTOP");
+    QVERIFY(write(QStringLiteral("OnlyShowIn=KDE;")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(!ok);
+    QVERIFY(write(QStringLiteral("NotShowIn=KDE;")));
+    parseDesktopFile(path, &ok);
+    QVERIFY(ok);
+}
+
+void TestCore::localeModifiersSelectLocalizedNames()
+{
+    const QByteArray oldLcAll = qgetenv("LC_ALL");
+    const auto restoreEnv = qScopeGuard([&oldLcAll] {
+        if (oldLcAll.isEmpty()) {
+            qunsetenv("LC_ALL");
+        } else {
+            qputenv("LC_ALL", oldLcAll);
+        }
+    });
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("localized.desktop"));
+
+    const auto write = [&path](const QString &names) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            return false;
+        }
+        file.write(("[Desktop Entry]\nType=Application\nExec=localized\n" + names).toUtf8());
+        return true;
+    };
+
+    // Encoding is ignored, the modifier is not.
+    qputenv("LC_ALL", "de_DE.UTF-8@euro");
+    bool ok = false;
+
+    QVERIFY(write(QStringLiteral("Name=English\n"
+                                 "Name[de]=Deutsch\n"
+                                 "Name[de@euro]=Deutsch Modifier\n"
+                                 "Name[de_DE]=Deutsch Deutschland\n"
+                                 "Name[de_DE@euro]=Deutsch Deutschland Modifier\n")));
+    QCOMPARE(parseDesktopFile(path, &ok).name,
+             QStringLiteral("Deutsch Deutschland Modifier"));
+    QVERIFY(ok);
+
+    QVERIFY(write(QStringLiteral("Name=English\n"
+                                 "Name[de]=Deutsch\n"
+                                 "Name[de@euro]=Deutsch Modifier\n")));
+    QCOMPARE(parseDesktopFile(path, &ok).name, QStringLiteral("Deutsch Modifier"));
+
+    QVERIFY(write(QStringLiteral("Name=English\nName[de]=Deutsch\n")));
+    QCOMPARE(parseDesktopFile(path, &ok).name, QStringLiteral("Deutsch"));
 }
 
 void TestCore::expandsExecFieldCodes()
