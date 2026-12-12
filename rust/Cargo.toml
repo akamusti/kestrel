@@ -1,0 +1,24 @@
+[package]
+name = "kestrel_rust_spike"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Phase 1 CXX-Qt / zbus integration spike for the Kestrel Rust migration"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+cxx = "1"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+zbus = "6"
+futures = { version = "0.3", default-features = false, features = ["executor"] }
+
+[build-dependencies]
+cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }
+
+[profile.release]
+# Match the C++ side: CMake Release builds are built with LTO on the C++ side.
+# Keep debug info out of the spike binary; symbols are not needed for the proof.
+debug = false

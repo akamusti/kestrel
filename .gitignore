@@ -30,3 +30,6 @@ clangd/
 
 # Runtime state
 .kestrel/
+
+# Rust (Phase 1 spike; Cargo.lock IS tracked, target/ is not)
+rust/target/
