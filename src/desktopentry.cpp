@@ -88,6 +88,7 @@ QStringList splitList(const QString &value)
 
 bool parseInto(const QString &path, QHash<QString, QString> *values)
 {
+    values->reserve(32);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return false;
@@ -137,9 +138,19 @@ QString messageLocale()
 
 /// Lookup order from the desktop entry specification:
 /// `ll_CC@modifier`, `ll_CC`, `ll@modifier`, `ll`.
-QStringList localeTags()
+/// Cached per locale string: this runs per localized field per file during a scan, and
+/// re-deriving the tag list (environment reads, splits) hundreds of times is pure waste.
+const QStringList &localeTags()
 {
-    QString tag = messageLocale();
+    static QString cachedLocale;
+    static QStringList cachedTags;
+    const QString locale = messageLocale();
+    if (locale == cachedLocale) {
+        return cachedTags;
+    }
+    cachedLocale = locale;
+
+    QString tag = locale;
     QString modifier;
     if (const qsizetype at = tag.indexOf(u'@'); at >= 0) {
         modifier = tag.mid(at + 1);
@@ -150,7 +161,8 @@ QStringList localeTags()
     }
     tag.replace(u'-', u'_');
     if (tag.isEmpty() || tag == QLatin1String("C") || tag == QLatin1String("POSIX")) {
-        return {};
+        cachedTags = {};
+        return cachedTags;
     }
 
     const QString language = tag.left(2);
@@ -167,18 +179,28 @@ QStringList localeTags()
     }
     tags << language;
     tags.removeDuplicates();
-    return tags;
+    cachedTags = tags;
+    return cachedTags;
 }
 
-QStringList currentDesktops()
+/// Cached per environment value for the same reason as localeTags().
+const QStringList &currentDesktops()
 {
-    QStringList desktops = qEnvironmentVariable("XDG_CURRENT_DESKTOP")
-                               .split(u':', Qt::SkipEmptyParts);
+    static QString cachedEnv;
+    static QStringList cachedDesktops;
+    const QString env = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
+    if (env == cachedEnv) {
+        return cachedDesktops;
+    }
+    cachedEnv = env;
+
+    QStringList desktops = env.split(u':', Qt::SkipEmptyParts);
     for (QString &desktop : desktops) {
         desktop = desktop.trimmed();
     }
     desktops.removeAll(QString());
-    return desktops;
+    cachedDesktops = desktops;
+    return cachedDesktops;
 }
 
 /// `OnlyShowIn` / `NotShowIn` against `$XDG_CURRENT_DESKTOP`. With an unknown desktop the
@@ -205,7 +227,19 @@ bool shownOnCurrentDesktop(const QHash<QString, QString> &values)
 bool tryExecAvailable(const QHash<QString, QString> &values)
 {
     const QString tryExec = unescapeValue(values.value(QStringLiteral("TryExec"))).trimmed();
-    return tryExec.isEmpty() || !QStandardPaths::findExecutable(tryExec).isEmpty();
+    if (tryExec.isEmpty()) {
+        return true;
+    }
+    // findExecutable() stats every PATH directory; many entries share one binary, and a
+    // scan may call this hundreds of times. Cache per thread (the scan runs on one worker).
+    thread_local QHash<QString, bool> cache;
+    const auto it = cache.constFind(tryExec);
+    if (it != cache.constEnd()) {
+        return it.value();
+    }
+    const bool available = !QStandardPaths::findExecutable(tryExec).isEmpty();
+    cache.insert(tryExec, available);
+    return available;
 }
 
 /// The Exec line without field codes: `%U` or `%f` are not something the user searches for.
@@ -218,9 +252,10 @@ QString searchableExec(const QString &execRaw)
     return exec.trimmed();
 }
 
-QString localizedValue(const QHash<QString, QString> &values, const QString &key)
+QString localizedValue(const QHash<QString, QString> &values, const QString &key,
+                       const QStringList &tags)
 {
-    for (const QString &tag : localeTags()) {
+    for (const QString &tag : tags) {
         const QString localizedKey = key + u'[' + tag + u']';
         if (const auto it = values.constFind(localizedKey); it != values.constEnd()) {
             const QString value = unescapeValue(*it).trimmed();
@@ -334,15 +369,17 @@ DesktopEntry parseDesktopFile(const QString &path, bool *ok)
         return {};
     }
 
+    const QStringList &tags = localeTags();
+
     DesktopEntry entry;
     entry.desktopFile = path;
     entry.id = QFileInfo(path).fileName();
-    entry.name = localizedValue(values, QStringLiteral("Name"));
+    entry.name = localizedValue(values, QStringLiteral("Name"), tags);
     if (entry.name.isEmpty()) {
         entry.name = QFileInfo(path).completeBaseName();
     }
-    entry.genericName = localizedValue(values, QStringLiteral("GenericName"));
-    entry.comment = localizedValue(values, QStringLiteral("Comment"));
+    entry.genericName = localizedValue(values, QStringLiteral("GenericName"), tags);
+    entry.comment = localizedValue(values, QStringLiteral("Comment"), tags);
     entry.iconName = values.value(QStringLiteral("Icon")).trimmed();
     entry.execRaw = unescapeValue(values.value(QStringLiteral("Exec"))).trimmed();
     entry.workingDir = unescapeValue(values.value(QStringLiteral("Path"))).trimmed();
@@ -394,7 +431,8 @@ DesktopScan scanDesktopEntries()
             // shortcut to one AppImage) would otherwise show up twice in the list.
             const QString binary = executableFileName(entry.execRaw);
             if (!binary.isEmpty()) {
-                const QString programKey = entry.name.toCaseFolded() + u'\n' + binary;
+                // nameFolded was built during parsing; folding again here is wasted work.
+                const QString programKey = entry.nameFolded + u'\n' + binary;
                 if (seenPrograms.contains(programKey)) {
                     ++scan.filesSkipped;
                     continue;

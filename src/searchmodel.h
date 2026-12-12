@@ -112,6 +112,10 @@ private:
         double frecency = 1.0;
         int section = 0;
         QString highlightedName;
+        /// Display strings resolved once when the row is built (web name/URL, file name),
+        /// so data() never re-derives them (tr(), percent-encoding, QFileInfo) per call.
+        QString auxName;
+        QString auxSubtitle;
     };
 
     void rebuild(bool incremental = false);
@@ -119,6 +123,8 @@ private:
     void appendRunnerRows(QVector<Result> &results);
     void appendFileRows(QVector<Result> &results);
     void appendClipboardRows(QVector<Result> &results);
+    /// Rebuilds the parallel name/subtitle previews for m_clipboardMatches.
+    void buildClipboardPreviews();
     void appendFileMatches(const QString &query, const QStringList &paths);
     void scheduleWebFallback();
     void showWebFallback();
@@ -134,7 +140,11 @@ private:
     QVector<DesktopEntry> m_entries;
     QVector<KRunnerMatch> m_krunnerMatches;
     QStringList m_fileMatches;
+    QStringList m_fileNames; ///< parallel to m_fileMatches, resolved once per match
     QStringList m_clipboardMatches;
+    /// Parallel to m_clipboardMatches: flattened (name, subtitle) previews, built once
+    /// per rebuild instead of simplified() allocations inside every data() call.
+    QVector<QPair<QString, QString>> m_clipboardPreviews;
     QString m_query;
     QString m_webSearchTemplate;
     CalculatorResult m_calculator;

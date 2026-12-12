@@ -39,6 +39,10 @@ bool passesThreshold(int score, int queryLength, int skipped, Sensitivity sensit
 /// Learned search-term class: 0 = none, 1 = overbounds, 2 = prefix, 3 = exact.
 int searchTermTier(const QString &term, const QString &query);
 
+/// Same classification on already-folded strings; allocates nothing. The search path folds
+/// the query once and reuses it for every entry instead of folding per entry/term.
+int searchTermTierFolded(const QString &foldedTerm, const QString &foldedQuery);
+
 /// Frecency: exponential decay with a 10-day half-life.
 /// `anchorSeconds` and `nowSeconds` are Unix timestamps.
 double frecencyScore(double anchorSeconds, qint64 nowSeconds);

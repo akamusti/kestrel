@@ -129,6 +129,7 @@ Window {
         onTriggered: root.resetQuery()
     }
 
+
     AppIndex {
         id: appIndex
     }
@@ -145,25 +146,41 @@ Window {
         id: autostart
     }
 
-    SettingsView {
-        id: settingsView
+    // The settings sheet (372 lines, layout-heavy) is only built on first open: parsing and
+    // instantiating it eagerly taxes every cold start even though it stays invisible.
+    function openSettings() {
+        settingsLoader.active = true
+        settingsLoader.item.open()
+    }
+
+    Loader {
+        id: settingsLoader
+        anchors.fill: parent
         z: 1000
-        visible: false
-        panelBg: root.panelBg
-        panelBorder: root.panelBorder
-        textColor: root.textColor
-        mutedColor: root.mutedColor
-        faintColor: root.faintColor
-        chipBg: root.chipBg
-        chipBorder: root.chipBorder
-        highlightColor: root.highlightColor
-        accentColor: "#7c9cff"
-        theme: results.theme
-        webSearchUrl: results.webSearchUrl
-        autostart: autostart
-        onThemeSelected: (themeId) => results.theme = themeId
-        onWebSearchUrlEdited: (url) => results.webSearchUrl = url
-        onCloseRequested: searchField.forceActiveFocus()
+        active: false
+        sourceComponent: settingsComponent
+    }
+
+    Component {
+        id: settingsComponent
+
+        SettingsView {
+            panelBg: root.panelBg
+            panelBorder: root.panelBorder
+            textColor: root.textColor
+            mutedColor: root.mutedColor
+            faintColor: root.faintColor
+            chipBg: root.chipBg
+            chipBorder: root.chipBorder
+            highlightColor: root.highlightColor
+            accentColor: "#7c9cff"
+            theme: results.theme
+            webSearchUrl: results.webSearchUrl
+            autostart: autostart
+            onThemeSelected: (themeId) => results.theme = themeId
+            onWebSearchUrlEdited: (url) => results.webSearchUrl = url
+            onCloseRequested: searchField.forceActiveFocus()
+        }
     }
 
     Dialog {
@@ -352,10 +369,10 @@ Window {
                         root.openActions()
                         event.accepted = true
                     } else if (event.key === Qt.Key_Comma && (event.modifiers & Qt.ControlModifier)) {
-                        settingsView.open()
+                        root.openSettings()
                         event.accepted = true
                     } else if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {
-                        settingsView.open()
+                        root.openSettings()
                         event.accepted = true
                     } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
                         results.nextFilter()
@@ -406,7 +423,7 @@ Window {
                 height: 24
                 text: "⚙"
                 font.pixelSize: 13
-                onClicked: settingsView.open()
+                onClicked: root.openSettings()
             }
         }
 
@@ -427,6 +444,9 @@ Window {
             bottomMargin: 4
             clip: true
             model: results
+            // Delegates are recycled instead of destroyed/recreated while navigating and
+            // while the model patches rows on every keystroke.
+            reuseItems: true
             currentIndex: results.count > 0 ? 0 : -1
             boundsBehavior: Flickable.StopAtBounds
             section.property: "section"

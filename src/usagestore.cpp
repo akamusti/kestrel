@@ -52,6 +52,7 @@ void UsageStore::load()
 
         if (!alias.isEmpty()) {
             m_aliases.insert(id, alias);
+            m_aliasesFolded.insert(id, alias.toCaseFolded());
         }
         if (entry.anchor > 0.0) {
             m_entries.insert(id, entry);
@@ -72,6 +73,16 @@ double UsageStore::frecency(const QString &id, qint64 now) const
 QString UsageStore::alias(const QString &id) const
 {
     return m_aliases.value(id);
+}
+
+const QString &UsageStore::aliasFolded(const QString &id) const
+{
+    const auto it = m_aliasesFolded.constFind(id);
+    if (it != m_aliasesFolded.constEnd()) {
+        return it.value();
+    }
+    static const QString empty;
+    return empty;
 }
 
 void UsageStore::recordLaunch(const QString &id, const QString &query, qint64 now)
@@ -101,6 +112,7 @@ void UsageStore::setAlias(const QString &id, const QString &alias)
 {
     const QString trimmed = alias.trimmed();
     if (trimmed.isEmpty()) {
+        m_aliasesFolded.remove(id);
         if (m_aliases.remove(id) > 0) {
             m_dirty = true;
             scheduleFlush();
@@ -108,6 +120,7 @@ void UsageStore::setAlias(const QString &id, const QString &alias)
         return;
     }
     m_aliases.insert(id, trimmed);
+    m_aliasesFolded.insert(id, trimmed.toCaseFolded());
     m_dirty = true;
     scheduleFlush();
 }

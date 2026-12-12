@@ -10,6 +10,22 @@ namespace kestrel {
 FileSearchClient::FileSearchClient(QObject *parent)
     : QObject(parent)
 {
+    m_debounceTimer.setSingleShot(true);
+    m_debounceTimer.setInterval(100);
+    connect(&m_debounceTimer, &QTimer::timeout, this, [this] {
+        if (!m_query.isEmpty()) {
+            start(m_query);
+        }
+    });
+}
+
+FileSearchClient::~FileSearchClient()
+{
+    if (m_process) {
+        m_process->disconnect();
+        m_process->kill();
+        m_process->waitForFinished(250);
+    }
 }
 
 void FileSearchClient::search(const QString &query)
@@ -22,11 +38,14 @@ void FileSearchClient::search(const QString &query)
     }
 
     if (m_query.isEmpty()) {
+        m_debounceTimer.stop();
         emit resultsReady(m_query, {});
         return;
     }
 
-    start(m_query);
+    // Typing spawns at most one fd/find process per 100 ms pause instead of one per
+    // keystroke; the stale process above is killed immediately either way.
+    m_debounceTimer.start();
 }
 
 void FileSearchClient::start(const QString &query)

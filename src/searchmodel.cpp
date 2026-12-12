@@ -149,7 +149,9 @@ void SearchModel::setQuery(const QString &query)
     m_query = query;
     m_krunnerMatches.clear();
     m_fileMatches.clear();
+    m_fileNames.clear();
     m_clipboardMatches.clear();
+    m_clipboardPreviews.clear();
     emit queryChanged();
     rebuild(canFilterIncrementally(previous, query));
     m_krunnerClient->search(query);
@@ -293,14 +295,13 @@ QVariant SearchModel::data(const QModelIndex &index, int role) const
     }
 
     if (result.kind == ResultKind::Web) {
-        const QString url = webSearchUrl(m_query);
         switch (role) {
         case IdRole:
-            return url;
+            return result.auxSubtitle;
         case NameRole:
-            return tr("Search the web for “%1”").arg(m_query.trimmed());
+            return result.auxName;
         case SubtitleRole:
-            return url;
+            return result.auxSubtitle;
         case IconRole:
             return QStringLiteral("system-search");
         case SectionRole:
@@ -347,13 +348,13 @@ QVariant SearchModel::data(const QModelIndex &index, int role) const
         if (result.fileIndex < 0 || result.fileIndex >= m_fileMatches.size()) {
             return {};
         }
-        const QString path = m_fileMatches.at(result.fileIndex);
-        const QString name = QFileInfo(path).fileName();
+        const QString &path = m_fileMatches.at(result.fileIndex);
         switch (role) {
         case IdRole:
             return path;
         case NameRole:
-            return name;
+            return result.fileIndex < m_fileNames.size() ? m_fileNames.at(result.fileIndex)
+                                                          : QFileInfo(path).fileName();
         case SubtitleRole:
             return path;
         case IconRole:
@@ -375,14 +376,17 @@ QVariant SearchModel::data(const QModelIndex &index, int role) const
         if (result.clipboardIndex < 0 || result.clipboardIndex >= m_clipboardMatches.size()) {
             return {};
         }
-        const QString text = m_clipboardMatches.at(result.clipboardIndex);
         switch (role) {
         case IdRole:
             return QStringLiteral("clipboard/") + QString::number(result.clipboardIndex);
         case NameRole:
-            return clipboardPreview(text, 80);
+            return result.clipboardIndex < m_clipboardPreviews.size()
+                ? m_clipboardPreviews.at(result.clipboardIndex).first
+                : clipboardPreview(m_clipboardMatches.at(result.clipboardIndex), 80);
         case SubtitleRole:
-            return clipboardPreview(text, 160);
+            return result.clipboardIndex < m_clipboardPreviews.size()
+                ? m_clipboardPreviews.at(result.clipboardIndex).second
+                : clipboardPreview(m_clipboardMatches.at(result.clipboardIndex), 160);
         case IconRole:
             return QStringLiteral("edit-paste");
         case SectionRole:
@@ -438,7 +442,7 @@ QString SearchModel::nameAt(int row) const
     case ResultKind::Calculator:
         return m_calculator.title;
     case ResultKind::Web:
-        return tr("Search the web for “%1”").arg(m_query.trimmed());
+        return result.auxName;
     case ResultKind::Runner:
         if (result.runnerIndex < 0 || result.runnerIndex >= m_krunnerMatches.size()) {
             return {};
@@ -448,12 +452,16 @@ QString SearchModel::nameAt(int row) const
         if (result.fileIndex < 0 || result.fileIndex >= m_fileMatches.size()) {
             return {};
         }
-        return QFileInfo(m_fileMatches.at(result.fileIndex)).fileName();
+        return result.fileIndex < m_fileNames.size()
+            ? m_fileNames.at(result.fileIndex)
+            : QFileInfo(m_fileMatches.at(result.fileIndex)).fileName();
     case ResultKind::Clipboard:
         if (result.clipboardIndex < 0 || result.clipboardIndex >= m_clipboardMatches.size()) {
             return {};
         }
-        return clipboardPreview(m_clipboardMatches.at(result.clipboardIndex), 80);
+        return result.clipboardIndex < m_clipboardPreviews.size()
+            ? m_clipboardPreviews.at(result.clipboardIndex).first
+            : clipboardPreview(m_clipboardMatches.at(result.clipboardIndex), 80);
     case ResultKind::Entry:
         break;
     }
@@ -681,13 +689,14 @@ void SearchModel::rebuild(bool incremental)
                 result.section = SuggestionsSection;
                 all.append(result);
             }
-            std::stable_sort(all.begin(), all.end(), [this](const Result &a, const Result &b) {
+            // Entries arrive sorted by (locale-aware) name from the background scan, so the
+            // entry index is the name order. Tie-breaking on it avoids a localeAwareCompare
+            // (ICU collation) per comparison on the keystroke path.
+            std::stable_sort(all.begin(), all.end(), [](const Result &a, const Result &b) {
                 if (a.frecency != b.frecency) {
                     return a.frecency > b.frecency;
                 }
-                return m_entries.at(a.entryIndex)
-                           .name.localeAwareCompare(m_entries.at(b.entryIndex).name)
-                    < 0;
+                return a.entryIndex < b.entryIndex;
             });
             results = all.mid(0, kEmptyQueryLimit);
         }
@@ -698,6 +707,7 @@ void SearchModel::rebuild(bool incremental)
         for (int i = 0; i < history.size() && i < 5; ++i) {
             m_clipboardMatches.append(history.at(i));
         }
+        buildClipboardPreviews();
         appendClipboardRows(results);
 
         m_applicationCandidates.clear();
@@ -734,18 +744,17 @@ void SearchModel::rebuild(bool incremental)
 
         const auto scoreEntry = [&](int i) {
             const DesktopEntry &entry = m_entries.at(i);
-            const UsageStore::Entry usage = m_usage->entry(entry.id);
+            // Borrowed pointer: no Entry copy (with its terms list) per entry per keystroke.
+            const UsageStore::Entry *usage = m_usage->findEntry(entry.id);
 
             Scored item;
             item.entryIndex = i;
-            item.frecency = frecencyScore(usage.anchor, now);
 
             item.exactTitle = entry.nameFolded == foldedQuery;
             item.prefixTitle = !item.exactTitle && entry.nameFolded.startsWith(foldedQuery);
 
-            const QString alias = m_usage->alias(entry.id);
-            if (!alias.isEmpty()) {
-                const QString foldedAlias = foldText(alias);
+            const QString &foldedAlias = m_usage->aliasFolded(entry.id);
+            if (!foldedAlias.isEmpty()) {
                 if (foldedAlias == foldedQuery) {
                     item.aliasTier = 2;
                 } else if (foldedAlias.startsWith(foldedQuery)) {
@@ -753,29 +762,51 @@ void SearchModel::rebuild(bool incremental)
                 }
             }
 
-            for (const QString &term : usage.terms) {
-                item.termTier = std::max(item.termTier, searchTermTier(term, query));
+            if (usage) {
+                for (const QString &term : usage->terms) {
+                    item.termTier =
+                        std::max(item.termTier, searchTermTierFolded(foldText(term), foldedQuery));
+                }
             }
 
-            const auto listScore = [&fieldScore](const QStringList &foldedItems, int weight) {
-                int best = kNoMatch;
-                for (const QString &foldedItem : foldedItems) {
-                    best = std::max(best, fieldScore(foldedItem, weight));
+            // Fields scored in descending weight order. A perfect raw score is 10000, so
+            // once `best` reaches weight*10000 for every remaining field they cannot win
+            // and are skipped entirely. An exact title match is that case for weight 10.
+            constexpr int kPerfectRaw = 10000;
+            int best = kNoMatch;
+            const auto consider = [&](const QString &foldedText, int weight) {
+                if (weight * kPerfectRaw <= best) {
+                    return;
                 }
-                return best;
+                best = std::max(best, fieldScore(foldedText, weight));
+            };
+            const auto considerList = [&](const QStringList &foldedItems, int weight) {
+                for (const QString &foldedItem : foldedItems) {
+                    consider(foldedItem, weight);
+                    if (best == weight * kPerfectRaw) {
+                        break;
+                    }
+                }
             };
 
-            item.score = std::max({fieldScore(entry.nameFolded, kTitleWeight),
-                                   fieldScore(entry.genericNameFolded, kGenericNameWeight),
-                                   fieldScore(entry.commentFolded, kCommentWeight),
-                                   fieldScore(entry.idFolded, kFileNameWeight),
-                                   fieldScore(entry.execFolded, kExecWeight),
-                                   listScore(entry.keywordsFolded, kKeywordWeight),
-                                   listScore(entry.categoriesFolded, kCategoryWeight)});
+            if (item.exactTitle) {
+                best = kPerfectRaw * kTitleWeight;
+            } else {
+                consider(entry.nameFolded, kTitleWeight);
+                considerList(entry.keywordsFolded, kKeywordWeight);
+                consider(entry.idFolded, kFileNameWeight);
+                consider(entry.genericNameFolded, kGenericNameWeight);
+                consider(entry.execFolded, kExecWeight);
+                consider(entry.commentFolded, kCommentWeight);
+                considerList(entry.categoriesFolded, kCategoryWeight);
+            }
+            item.score = best;
 
             const bool matched = item.aliasTier > 0 || item.termTier > 0 || item.exactTitle
                 || item.prefixTitle || item.score != kNoMatch;
             if (matched) {
+                // exp() only for rows that survived; most entries have no usage at all.
+                item.frecency = usage ? frecencyScore(usage->anchor, now) : 1.0;
                 scored.append(item);
             }
         };
@@ -852,8 +883,9 @@ void SearchModel::rebuild(bool incremental)
             return a.typePriority > b.typePriority;
         }
 
-        // 9. stable, locale-aware title order
-        return m_entries.at(a.entryIndex).name.localeAwareCompare(m_entries.at(b.entryIndex).name) < 0;
+        // 9. title order: entries arrive sorted by (locale-aware) name from the scan, so
+        // the entry index encodes it without collating strings on every comparison.
+        return a.entryIndex < b.entryIndex;
     });
 
     m_applicationCandidates.clear();
@@ -889,22 +921,21 @@ void SearchModel::rebuild(bool incremental)
         appendRunnerRows(results);
     }
 
-    // Clipboard history: fuzzy-match the stored items against the query.
+    // Clipboard history: fuzzy-match the stored items against the query. fuzzyScore folds
+    // internally, so no folded copies are allocated here; matching is capped to the first
+    // 512 characters so a huge clipboard text cannot stall a keystroke.
     m_clipboardMatches.clear();
     const QStringList &history = m_clipboardStore->items();
     for (const QString &item : history) {
         if (m_clipboardMatches.size() >= 20) {
             break;
         }
-        if (query.isEmpty()) {
-            m_clipboardMatches.append(item);
-            continue;
-        }
-        const int score = fuzzyScore(foldText(item), foldedQuery);
-        if (score != kNoMatch) {
+        const QString head = item.size() > 512 ? item.left(512) : item;
+        if (fuzzyScore(head, query) != kNoMatch) {
             m_clipboardMatches.append(item);
         }
     }
+    buildClipboardPreviews();
     appendClipboardRows(results);
 
     // File search results already collected for this query.
@@ -925,7 +956,8 @@ void SearchModel::applyResults(QVector<Result> &&results)
         return a.kind == b.kind && a.entryIndex == b.entryIndex
             && a.runnerIndex == b.runnerIndex && a.fileIndex == b.fileIndex
             && a.clipboardIndex == b.clipboardIndex && a.section == b.section
-            && a.highlightedName == b.highlightedName;
+            && a.highlightedName == b.highlightedName && a.auxName == b.auxName
+            && a.auxSubtitle == b.auxSubtitle;
     };
 
     const qsizetype oldCount = m_results.size();
@@ -981,6 +1013,9 @@ void SearchModel::showWebFallback()
     Result result;
     result.kind = ResultKind::Web;
     result.section = ResultsSection;
+    // Resolve the translated name and encoded URL once; data() then just returns them.
+    result.auxName = tr("Search the web for “%1”").arg(m_query.trimmed());
+    result.auxSubtitle = webSearchUrl(m_query);
     m_results.append(result);
     endInsertRows();
     emit countChanged();
@@ -1013,6 +1048,15 @@ void SearchModel::appendFileRows(QVector<Result> &results)
     }
 }
 
+void SearchModel::buildClipboardPreviews()
+{
+    m_clipboardPreviews.clear();
+    m_clipboardPreviews.reserve(m_clipboardMatches.size());
+    for (const QString &item : std::as_const(m_clipboardMatches)) {
+        m_clipboardPreviews.append({clipboardPreview(item, 80), clipboardPreview(item, 160)});
+    }
+}
+
 void SearchModel::appendClipboardRows(QVector<Result> &results)
 {
     results.reserve(results.size() + m_clipboardMatches.size());
@@ -1032,6 +1076,11 @@ void SearchModel::appendFileMatches(const QString &query, const QStringList &pat
     }
 
     m_fileMatches = paths;
+    m_fileNames.clear();
+    m_fileNames.reserve(paths.size());
+    for (const QString &path : paths) {
+        m_fileNames.append(QFileInfo(path).fileName());
+    }
     if (!m_results.isEmpty() && m_results.constLast().kind == ResultKind::Web) {
         const int row = static_cast<int>(m_results.size()) - 1;
         beginRemoveRows(QModelIndex(), row, row);
