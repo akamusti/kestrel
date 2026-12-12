@@ -96,8 +96,45 @@ install(FILES packaging/dev.kestrel.Kestrel.desktop
 install(FILES packaging/dev.kestrel.Kestrel.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
+# Phase 1 Rust/CXX-Qt spike (docs/rust-migration/baseline.md §9). Opt-in: the
+# production build stays pure C++ until the spike passes in a clean build dir.
+option(KESTREL_ENABLE_RUST_SPIKE "Build the Rust/CXX-Qt/zbus Phase 1 spike" OFF)
+if(KESTREL_ENABLE_RUST_SPIKE)
+    find_package(CxxQt QUIET)
+    if(NOT CxxQt_FOUND)
+        include(FetchContent)
+        FetchContent_Declare(
+            CxxQt
+            GIT_REPOSITORY https://github.com/kdab/cxx-qt-cmake.git
+            GIT_TAG 0.10.0
+            GIT_SHALLOW TRUE
+        )
+        FetchContent_MakeAvailable(CxxQt)
+    endif()
+
+    cxx_qt_import_crate(
+        MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/rust/Cargo.toml
+        CRATES kestrel_rust_spike
+        LOCKED
+        QT_MODULES Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
+    )
+    cxx_qt_import_qml_module(kestrel_rust_spike_qml
+        URI "Kestrel.Spike"
+        SOURCE_CRATE kestrel_rust_spike)
+
+    qt_add_executable(tst_rust_spike rust/spike/main.cpp)
+    target_link_libraries(tst_rust_spike PRIVATE kestrel_rust_spike_qml)
+    qt_import_qml_plugins(tst_rust_spike)
+endif()
+
 enable_testing()
 
 qt_add_executable(tst_core tests/tst_core.cpp)
 target_link_libraries(tst_core PRIVATE kestrel_core Qt6::Test)
 add_test(NAME tst_core COMMAND tst_core)
+
+if(KESTREL_ENABLE_RUST_SPIKE)
+    add_test(NAME rust_spike COMMAND tst_rust_spike)
+    set_tests_properties(rust_spike PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
