@@ -6,6 +6,7 @@
 
 #include <QClipboard>
 #include <QFileInfo>
+#include <QProcess>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -31,7 +32,7 @@ constexpr int kExecWeight = 3;
 constexpr int kCommentWeight = 1;
 constexpr int kCategoryWeight = 1;
 
-constexpr auto kDefaultWebSearch = "https://duckduckgo.com/?q=%1";
+constexpr auto kDefaultWebSearch = "https://www.google.com/search?q=%1";
 
 enum Section { SuggestionsSection = 0, ResultsSection = 1 };
 
@@ -622,8 +623,17 @@ bool SearchModel::launch(int row)
     case ResultKind::Calculator:
         return copyToClipboard(m_calculator.value);
 
-    case ResultKind::Web:
-        return QDesktopServices::openUrl(QUrl(webSearchUrl(m_query)));
+    case ResultKind::Web: {
+        const QString url = webSearchUrl(m_query);
+        if (QDesktopServices::openUrl(QUrl(url))) {
+            return true;
+        }
+        // openUrl goes through the desktop portal where available, and that path can
+        // refuse the request (no app-id, portal timeout) even though a perfectly good
+        // default browser is configured. xdg-open resolves the same default browser,
+        // so it is the reliable fallback for "search the web".
+        return QProcess::startDetached(QStringLiteral("xdg-open"), {url});
+    }
 
     case ResultKind::Runner: {
         if (result.runnerIndex < 0 || result.runnerIndex >= m_krunnerMatches.size()) {

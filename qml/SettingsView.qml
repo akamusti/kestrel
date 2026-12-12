@@ -39,8 +39,8 @@ Item {
     ]
 
     readonly property var webSearchEngines: [
-        { name: qsTr("DuckDuckGo"), url: "https://duckduckgo.com/?q=%1" },
         { name: qsTr("Google"), url: "https://www.google.com/search?q=%1" },
+        { name: qsTr("DuckDuckGo"), url: "https://duckduckgo.com/?q=%1" },
         { name: qsTr("Bing"), url: "https://www.bing.com/search?q=%1" },
         { name: qsTr("Brave"), url: "https://search.brave.com/search?q=%1" },
         { name: qsTr("Custom"), url: "" }
@@ -290,7 +290,7 @@ Item {
                             id: webSearchField
                             width: parent.width
                             text: settingsView.webSearchUrl
-                            placeholderText: "https://duckduckgo.com/?q=%1"
+                            placeholderText: "https://www.google.com/search?q=%1"
                             visible: webSearchEngine.currentIndex
                                      === settingsView.webSearchEngines.length - 1
                             onEditingFinished: {

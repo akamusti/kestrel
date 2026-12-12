@@ -441,6 +441,15 @@ void TestCore::desktopMetadataIsSearchable()
 void TestCore::searchModelShowsWebFallback()
 {
     SearchModel model;
+
+    // Pin the Google template for this test and restore the user's choice afterwards:
+    // the row's URL is built from the configured template, whatever machine this runs on.
+    const QString previousTemplate = model.webSearchUrl();
+    model.setWebSearchUrl(QStringLiteral("https://www.google.com/search?q=%1"));
+    const auto restoreTemplate = qScopeGuard([&model, previousTemplate] {
+        model.setWebSearchUrl(previousTemplate);
+    });
+
     model.setQuery(QStringLiteral("zzzz no local match"));
 
     QTRY_COMPARE_WITH_TIMEOUT(model.count(), 1, 2000);
@@ -449,8 +458,10 @@ void TestCore::searchModelShowsWebFallback()
     QCOMPARE(model.data(row, SearchModel::SourceRole).toString(), QStringLiteral("web"));
     QVERIFY(model.data(row, SearchModel::NameRole).toString().contains(
         QStringLiteral("zzzz no local match")));
-    QVERIFY(model.data(row, SearchModel::SubtitleRole).toString().startsWith(
-        QStringLiteral("https://")));
+    QCOMPARE(model.data(row, SearchModel::SubtitleRole).toString(),
+             QStringLiteral("https://www.google.com/search?q=zzzz%20no%20local%20match"));
+    QCOMPARE(model.data(row, SearchModel::IdRole).toString(),
+             QStringLiteral("https://www.google.com/search?q=zzzz%20no%20local%20match"));
 
     // Filters other than "All" never show the web fallback.
     model.setFilter(SearchModel::Filter::Applications);
