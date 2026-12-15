@@ -58,7 +58,7 @@ pub struct SpikeGreeterRust {
 
 impl qobject::SpikeGreeter {
     pub fn greet(&self, name: &QString) -> QString {
-        QString::from(&format!("Hello, {}!", name.to_string()))
+        QString::from(&format!("Hello, {}!", name))
     }
 
     pub fn request_worker_update(self: Pin<&mut Self>) {
